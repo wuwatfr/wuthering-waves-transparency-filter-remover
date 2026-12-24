@@ -74,7 +74,7 @@ class ScanTests(unittest.TestCase):
 
     def test_validation(self):
         ir = (scan.ROOT / "tests/fixtures/fade_primitive_validation.ll").read_bytes()
-        self.assertEqual(self.reviewer.review(ir, "ll")[2], "patched")
+        self.assertEqual(self.reviewer.review(ir, "ll")[2:], ("patched", "1:0b0@4:0b0@8"))
         self.assertEqual(self.reviewer.review(b"unrecognized", "ll")[2], "rejected")
         self.assertEqual(self.reviewer.review(container(), "dxbc")[2], "unsupported")
 
