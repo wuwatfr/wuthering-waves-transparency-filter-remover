@@ -720,6 +720,51 @@ int main() {
 !12 = !{i32 0, %C* undef, !"", i32 0, i32 3, i32 1, i32 16, null}
 )";
     CHECK(!wuwa_tfr::ResolveCbvRangeId(malformed_duplicate, 0).resolved);
+
+    const std::string distinct_metadata = R"(
+!dx.resources = !{!10}
+!10 = distinct !{null, null, !11, null}
+!11 = distinct !{!12}
+!12 = distinct !{i32 0, %C* undef, !"", i32 0, i32 3, i32 1, i32 16, null}
+)";
+    const auto distinct_bound = wuwa_tfr::ResolveCbvRangeId(distinct_metadata, 0);
+    CHECK(distinct_bound.resolved);
+    CHECK(distinct_bound.cbuffer_space == 0);
+    CHECK(distinct_bound.cbuffer_register == 3);
+
+    const std::string malformed_distinct = R"(
+!dx.resources = !{!10}
+!10 = distinct!{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 0, %C* undef, !"", i32 0, i32 3, i32 1, i32 16, null}
+)";
+    CHECK(!wuwa_tfr::ResolveCbvRangeId(malformed_distinct, 0).resolved);
+  }
+
+  {
+    std::string phi_comment = BuildIr(kPreFadeRegion);
+    const std::string phi_line =
+        "%d0 = phi float [ %computed0, %on0 ], [ 1.000000e+00, %entry0 ]";
+    const std::size_t at = phi_comment.find(phi_line);
+    CHECK(at != std::string::npos);
+    phi_comment.replace(at, phi_line.size(), phi_line + "  ; fade merge");
+    const auto analysis = AnalyzeOnly(phi_comment);
+    CHECK(analysis.status == wuwa_tfr::PreFadeFMinStatus::Matched);
+    CHECK(wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+        phi_comment).success);
+
+    std::string phi_trailing_code = BuildIr(kPreFadeRegion);
+    const std::size_t trailing_at = phi_trailing_code.find(phi_line);
+    CHECK(trailing_at != std::string::npos);
+    phi_trailing_code.replace(trailing_at, phi_line.size(), phi_line + " garbage");
+    const auto trailing_diag = wuwa_tfr::AnalyzeFadePrimitiveV1(phi_trailing_code);
+    if (!trailing_diag.instances.empty()) {
+      const auto rejected = wuwa_tfr::AnalyzePreFadeFMinForInstance(
+          phi_trailing_code, trailing_diag.instances.front());
+      CHECK(rejected.status == wuwa_tfr::PreFadeFMinStatus::InvalidInstanceIdentity);
+    }
+    CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+        phi_trailing_code).success);
   }
 
   return 0;

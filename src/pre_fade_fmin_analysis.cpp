@@ -239,6 +239,13 @@ bool ParseMetadataDefinitionLine(std::string_view line, std::uint32_t& id,
   std::string_view rest = Trim(line.substr(cursor));
   if (rest.empty() || rest.front() != '=') return false;
   rest = Trim(rest.substr(1));
+  constexpr std::string_view kDistinct = "distinct";
+  if (rest.starts_with(kDistinct)) {
+    rest = rest.substr(kDistinct.size());
+    if (rest.empty() || std::isspace(static_cast<unsigned char>(rest.front())) == 0)
+      return false;
+    rest = Trim(rest);
+  }
   if (rest.empty() || rest.front() != '!') return false;
   rest = rest.substr(1);
   if (!SplitMetadataFields(rest, fields)) return false;
@@ -324,7 +331,7 @@ bool ReDeriveEnabledArmValue(const std::string& text, const FadePrimitiveInstanc
   }
   const std::string_view raw(
       text.data() + instance.phi_start, instance.phi_end - instance.phi_start);
-  const std::string_view candidate = Trim(raw);
+  const std::string_view candidate = Trim(SplitCodeAndComment(raw).code);
   constexpr std::string_view kPhiPrefix = " = phi float ";
   const std::size_t equals = candidate.find(kPhiPrefix);
   if (equals == std::string_view::npos || !IsSsaValue(candidate.substr(0, equals))) {
