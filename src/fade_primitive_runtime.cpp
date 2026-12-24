@@ -143,26 +143,29 @@ struct FadePrimitiveRuntime::Impl {
       replacements_failed.fetch_add(1, std::memory_order_relaxed);
 
     if (observer) {
-      FadePrimitiveRuntimeObserver::ShaderPreparationObservation observation;
-      observation.original_shader_hash = hash;
-      observation.original_bytecode_size = original.code_size;
-      observation.inspection_succeeded = inspected.has_value() && inspected->success;
-      if (inspected) {
-        if (!inspected->success) observation.inspection_error = inspected->error;
-      } else {
-        observation.inspection_error = state.failure;
+      try {
+        FadePrimitiveRuntimeObserver::ShaderPreparationObservation observation;
+        observation.original_shader_hash = hash;
+        observation.original_bytecode_size = original.code_size;
+        observation.inspection_succeeded = inspected.has_value() && inspected->success;
+        if (inspected) {
+          if (!inspected->success) observation.inspection_error = inspected->error;
+        } else {
+          observation.inspection_error = state.failure;
+        }
+        if (observation.inspection_succeeded)
+          observation.original_ir = &inspected->original_ir;
+        observation.fade_primitive = diagnostic;
+        if (patched) {
+          observation.pre_fade_evidence = patched->instance_evidence;
+          observation.patch_succeeded = patched->success;
+          if (!patched->success) observation.patch_failure = state.failure;
+        }
+        observation.prepared_succeeded = state.bytecode != nullptr;
+        observation.prepared_failure = state.failure;
+        observer->OnShaderPrepared(observation);
+      } catch (...) {
       }
-      if (observation.inspection_succeeded)
-        observation.original_ir = &inspected->original_ir;
-      observation.fade_primitive = diagnostic;
-      if (patched) {
-        observation.pre_fade_evidence = patched->instance_evidence;
-        observation.patch_succeeded = patched->success;
-        if (!patched->success) observation.patch_failure = state.failure;
-      }
-      observation.prepared_succeeded = state.bytecode != nullptr;
-      observation.prepared_failure = state.failure;
-      observer->OnShaderPrepared(observation);
     }
     return state;
   }
@@ -224,12 +227,15 @@ void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
   const bool has_pixel_shader =
       FindDxilPixelShader(count, subobjects, original, hash);
   if (impl_->observer) {
-    FadePrimitiveRuntimeObserver::PipelineInitObservation observation;
-    observation.device = owner;
-    observation.application_pipeline = application.handle;
-    observation.pixel_shader_identified = has_pixel_shader;
-    observation.pixel_shader_hash = has_pixel_shader ? hash : 0;
-    impl_->observer->OnPipelineInit(observation);
+    try {
+      FadePrimitiveRuntimeObserver::PipelineInitObservation observation;
+      observation.device = owner;
+      observation.application_pipeline = application.handle;
+      observation.pixel_shader_identified = has_pixel_shader;
+      observation.pixel_shader_hash = has_pixel_shader ? hash : 0;
+      impl_->observer->OnPipelineInit(observation);
+    } catch (...) {
+    }
   }
   const auto destroy_replacement = [owner](pipeline replacement) {
     ScopedFlag internal(g_internal_destroy);
