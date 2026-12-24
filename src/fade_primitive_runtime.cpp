@@ -48,10 +48,7 @@ thread_local bool g_internal_bind = false;
 thread_local bool g_internal_destroy = false;
 
 struct PreparedShader {
-  bool matches = false;
-  bool attempted = false;
   std::shared_ptr<const std::vector<std::uint8_t>> bytecode;
-  std::string failure;
 };
 
 struct PreparedShaderPayloadBytes {
@@ -86,7 +83,8 @@ struct FadePrimitiveRuntime::Impl {
 
   PreparedShader PrepareOne(std::uint64_t hash, const shader_desc& original) {
     PreparedShader state;
-    state.attempted = true;
+    bool matches = false;
+    std::string failure;
     std::optional<DxilInspectionOutput> inspected;
     FadePrimitiveDiagnostic diagnostic;
     std::optional<TargetDitherBypassResult> patched;
@@ -94,21 +92,21 @@ struct FadePrimitiveRuntime::Impl {
     try {
       auto dxc = dxc_pool.Acquire();
       if (!dxc) {
-        state.failure = "DXC context allocation failed";
+        failure = "DXC context allocation failed";
       } else if (!dxc->available()) {
-        state.failure = dxc->init_error();
+        failure = dxc->init_error();
       } else {
         inspected = dxc->InspectShader(original.code, original.code_size);
         if (!inspected->success) {
-          state.failure = inspected->error;
+          failure = inspected->error;
         } else {
           diagnostic = AnalyzeFadePrimitiveV1(inspected->original_ir);
           analysis_reached_verdict = !diagnostic.incomplete;
-          state.matches = !diagnostic.instances.empty();
+          matches = !diagnostic.instances.empty();
           if (diagnostic.incomplete) {
-            state.failure = "fade primitive analysis was incomplete";
-          } else if (!state.matches) {
-            state.failure = "no fully verified transparency-filter primitive";
+            failure = "fade primitive analysis was incomplete";
+          } else if (!matches) {
+            failure = "no fully verified transparency-filter primitive";
           } else {
             matched_shaders.fetch_add(1, std::memory_order_relaxed);
             patched = PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
@@ -116,14 +114,14 @@ struct FadePrimitiveRuntime::Impl {
             if (!patched->success ||
                 patched->verified_instance_count != diagnostic.instances.size() ||
                 patched->patched_instance_count != diagnostic.instances.size()) {
-              state.failure = patched->error.empty() ?
+              failure = patched->error.empty() ?
                   "structural verification failed" : patched->error;
             } else {
               auto bytes = std::make_shared<std::vector<std::uint8_t>>();
               std::string error;
               DxilAssemblyValidationOutput result;
               if (!dxc->AssembleAndValidate(patched->llvm_ir, *bytes, error, result)) {
-                state.failure = error;
+                failure = error;
               } else {
                 state.bytecode = std::move(bytes);
                 prepared_shaders.fetch_add(1, std::memory_order_relaxed);
@@ -133,12 +131,12 @@ struct FadePrimitiveRuntime::Impl {
         }
       }
     } catch (const std::exception& exception) {
-      state.failure = "preparation exception: " + std::string(exception.what());
+      failure = "preparation exception: " + std::string(exception.what());
     } catch (...) {
-      state.failure = "preparation exception";
+      failure = "preparation exception";
     }
     if (ShaderPreparationIsFailure(ClassifyShaderPreparation(
-            analysis_reached_verdict, state.matches,
+            analysis_reached_verdict, matches,
             state.bytecode != nullptr)))
       replacements_failed.fetch_add(1, std::memory_order_relaxed);
 
@@ -151,7 +149,7 @@ struct FadePrimitiveRuntime::Impl {
         if (inspected) {
           if (!inspected->success) observation.inspection_error = inspected->error;
         } else {
-          observation.inspection_error = state.failure;
+          observation.inspection_error = failure;
         }
         if (observation.inspection_succeeded)
           observation.original_ir = &inspected->original_ir;
@@ -159,10 +157,10 @@ struct FadePrimitiveRuntime::Impl {
         if (patched) {
           observation.pre_fade_evidence = patched->instance_evidence;
           observation.patch_succeeded = patched->success;
-          if (!patched->success) observation.patch_failure = state.failure;
+          if (!patched->success) observation.patch_failure = failure;
         }
         observation.prepared_succeeded = state.bytecode != nullptr;
-        observation.prepared_failure = state.failure;
+        observation.prepared_failure = failure;
         observer->OnShaderPrepared(observation);
       } catch (...) {
       }
@@ -176,11 +174,8 @@ struct FadePrimitiveRuntime::Impl {
         hash,
         [&] { return PrepareOne(hash, original); },
         [&] {
-          PreparedShader aborted;
-          aborted.attempted = true;
-          aborted.failure = "preparation aborted";
           replacements_failed.fetch_add(1, std::memory_order_relaxed);
-          return aborted;
+          return PreparedShader{};
         });
     return state.bytecode;
   }
