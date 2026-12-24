@@ -197,31 +197,30 @@ bool SplitMetadataFields(std::string_view braced, std::vector<std::string_view>&
 
 bool ParseMetadataRef(std::string_view field, std::uint32_t& id) {
   field = Trim(field);
-  if (field.size() < 2 || field.front() != '!' ||
-      std::isdigit(static_cast<unsigned char>(field[1])) == 0)
-    return false;
-  std::uint64_t value = 0;
-  for (char c : field.substr(1)) {
-    if (std::isdigit(static_cast<unsigned char>(c)) == 0) return false;
-    value = value * 10 + static_cast<unsigned>(c - '0');
-  }
-  if (value > 0xFFFFFFFFull) return false;
-  id = static_cast<std::uint32_t>(value);
-  return true;
+  if (field.size() < 2 || field.front() != '!') return false;
+  return ParseDecimalU32(field.substr(1), id);
 }
 
 bool ParseTypedU32(std::string_view field, std::uint32_t& value) {
   field = Trim(field);
   constexpr std::string_view prefix = "i32 ";
   if (!field.starts_with(prefix)) return false;
-  std::uint64_t parsed = 0;
-  for (char c : field.substr(prefix.size())) {
-    if (std::isdigit(static_cast<unsigned char>(c)) == 0) return false;
-    parsed = parsed * 10 + static_cast<unsigned>(c - '0');
-  }
-  if (parsed > 0xFFFFFFFFull) return false;
-  value = static_cast<std::uint32_t>(parsed);
-  return true;
+  return ParseDecimalU32(field.substr(prefix.size()), value);
+}
+
+bool MetadataDefinitionClaimsId(std::string_view line, std::uint32_t expected) {
+  line = Trim(SplitCodeAndComment(line).code);
+  if (line.size() < 2 || line.front() != '!') return false;
+  std::size_t cursor = 1;
+  while (cursor < line.size() &&
+      std::isdigit(static_cast<unsigned char>(line[cursor])) != 0)
+    ++cursor;
+  std::uint32_t parsed_id = 0;
+  if (!ParseDecimalU32(line.substr(1, cursor - 1), parsed_id) ||
+      parsed_id != expected)
+    return false;
+  const std::string_view rest = Trim(line.substr(cursor));
+  return !rest.empty() && rest.front() == '=';
 }
 
 bool ParseMetadataDefinitionLine(std::string_view line, std::uint32_t& id,
@@ -234,17 +233,16 @@ bool ParseMetadataDefinitionLine(std::string_view line, std::uint32_t& id,
   const std::size_t id_start = cursor;
   while (cursor < line.size() && std::isdigit(static_cast<unsigned char>(line[cursor])) != 0)
     ++cursor;
-  if (cursor == id_start) return false;
-  std::uint64_t parsed_id = 0;
-  for (char c : line.substr(id_start, cursor - id_start))
-    parsed_id = parsed_id * 10 + static_cast<unsigned>(c - '0');
+  std::uint32_t parsed_id = 0;
+  if (!ParseDecimalU32(line.substr(id_start, cursor - id_start), parsed_id))
+    return false;
   std::string_view rest = Trim(line.substr(cursor));
   if (rest.empty() || rest.front() != '=') return false;
   rest = Trim(rest.substr(1));
   if (rest.empty() || rest.front() != '!') return false;
   rest = rest.substr(1);
   if (!SplitMetadataFields(rest, fields)) return false;
-  id = static_cast<std::uint32_t>(parsed_id);
+  id = parsed_id;
   return true;
 }
 
@@ -257,10 +255,14 @@ bool FindMetadataDefinition(
     const std::string_view line(llvm_ir.data() + start, end - start);
     std::uint32_t parsed_id = 0;
     std::vector<std::string_view> parsed_fields;
-    if (ParseMetadataDefinitionLine(line, parsed_id, parsed_fields) && parsed_id == id) {
-      if (found) return false;
-      found = true;
-      fields = std::move(parsed_fields);
+    if (ParseMetadataDefinitionLine(line, parsed_id, parsed_fields)) {
+      if (parsed_id == id) {
+        if (found) return false;
+        found = true;
+        fields = std::move(parsed_fields);
+      }
+    } else if (MetadataDefinitionClaimsId(line, id)) {
+      return false;
     }
     if (newline == std::string::npos) break;
     start = newline + 1;

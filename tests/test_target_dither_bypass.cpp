@@ -166,6 +166,9 @@ call void @dx.op.discard(i32 82, i1 %kill)
     reject("i8 2, float %exp2", "i8 1, float %exp2");
     reject("%exp2 =", "call void @escape(float %log2)\n%exp2 =");
     reject("!dx.resources", "!missing");
+    reject("!12 = !{i32 4, %Material* undef, !\"\", i32 0, i32 4",
+        "!12 = !{i32 4, %Material* undef, !\"\", i32 18446744073709551616, i32 4");
+    reject("!dx.resources = !{!10}", "!dx.resources = !{!18446744073709551626}");
     {
       auto merged = paired;
       replace(merged,

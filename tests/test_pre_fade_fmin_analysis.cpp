@@ -659,5 +659,68 @@ int main() {
     CHECK(patched.llvm_ir.empty());
   }
 
+  {
+    const std::string max_u32 = R"(
+!dx.resources = !{!4294967295}
+!4294967295 = !{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 4294967295, %C* undef, !"", i32 0, i32 4294967295, i32 1, i32 16, null}
+)";
+    const auto bound = wuwa_tfr::ResolveCbvRangeId(max_u32, 4294967295u);
+    CHECK(bound.resolved);
+    CHECK(bound.cbuffer_space == 0);
+    CHECK(bound.cbuffer_register == 4294967295u);
+
+    const std::string def_overflow_alias = R"(
+!dx.resources = !{!0}
+!4294967296 = !{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 0, %C* undef, !"", i32 0, i32 3, i32 1, i32 16, null}
+)";
+    CHECK(!wuwa_tfr::ResolveCbvRangeId(def_overflow_alias, 0).resolved);
+
+    const std::string ref_wrap_u64 = R"(
+!dx.resources = !{!18446744073709551626}
+!10 = !{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 0, %C* undef, !"", i32 0, i32 3, i32 1, i32 16, null}
+)";
+    CHECK(!wuwa_tfr::ResolveCbvRangeId(ref_wrap_u64, 0).resolved);
+
+    const std::string space_wrap_u64 = R"(
+!dx.resources = !{!10}
+!10 = !{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 0, %C* undef, !"", i32 18446744073709551616, i32 3, i32 1, i32 16, null}
+)";
+    CHECK(!wuwa_tfr::ResolveCbvRangeId(space_wrap_u64, 0).resolved);
+
+    const std::string empty_typed_int = R"(
+!dx.resources = !{!10}
+!10 = !{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 0, %C* undef, !"", i32 , i32 3, i32 1, i32 16, null}
+)";
+    CHECK(!wuwa_tfr::ResolveCbvRangeId(empty_typed_int, 0).resolved);
+
+    const std::string duplicate_id = R"(
+!dx.resources = !{!10}
+!10 = !{null, null, !11, null}
+!10 = !{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 0, %C* undef, !"", i32 0, i32 3, i32 1, i32 16, null}
+)";
+    CHECK(!wuwa_tfr::ResolveCbvRangeId(duplicate_id, 0).resolved);
+
+    const std::string malformed_duplicate = R"(
+!dx.resources = !{!10}
+!10 = !{null, null, !11, null}
+!10 = malformed
+!11 = !{!12}
+!12 = !{i32 0, %C* undef, !"", i32 0, i32 3, i32 1, i32 16, null}
+)";
+    CHECK(!wuwa_tfr::ResolveCbvRangeId(malformed_duplicate, 0).resolved);
+  }
+
   return 0;
 }
