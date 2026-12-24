@@ -15,6 +15,7 @@
 #include "addon_shared.hpp"
 #include "fade_primitive_runtime.hpp"
 #include "memory_telemetry.hpp"
+#include "uid_hide_runtime.hpp"
 
 using namespace reshade::api;
 
@@ -28,6 +29,7 @@ namespace wuwa_tfr::variant {
 namespace {
 
 wuwa_tfr::FadePrimitiveRuntime g_public_antifade_runtime;
+wuwa_tfr::UidHideRuntime g_public_uid_hide_runtime;
 wuwa_tfr::MemoryTelemetryController g_memory_telemetry;
 
 struct ProcessMemoryTelemetryMetrics {
@@ -70,25 +72,84 @@ void OnInitPublicDevice(device* owner) {
 }
 
 void OnDestroyPublicDevice(device* owner) {
-  if (g_target_process) g_public_antifade_runtime.OnDestroyDevice(owner);
+  if (!g_target_process) return;
+  g_public_antifade_runtime.OnDestroyDevice(owner);
+  g_public_uid_hide_runtime.OnDestroyDevice(owner);
 }
 
 void OnInitPublicPipeline(device* owner, pipeline_layout layout,
     std::uint32_t count, const pipeline_subobject* subobjects,
     pipeline application_pipeline) {
-  if (g_target_process) g_public_antifade_runtime.OnInitPipeline(
+  if (!g_target_process) return;
+  g_public_antifade_runtime.OnInitPipeline(
+      owner, layout, count, subobjects, application_pipeline);
+  g_public_uid_hide_runtime.OnInitPipeline(
       owner, layout, count, subobjects, application_pipeline);
 }
 
 void OnDestroyPublicPipeline(device* owner, pipeline application_pipeline) {
-  if (g_target_process)
-    g_public_antifade_runtime.OnDestroyPipeline(owner, application_pipeline);
+  if (!g_target_process) return;
+  g_public_antifade_runtime.OnDestroyPipeline(owner, application_pipeline);
+  g_public_uid_hide_runtime.OnDestroyPipeline(owner, application_pipeline);
 }
 
 void OnBindPublicPipeline(command_list* list, pipeline_stage stages,
     pipeline application_pipeline) {
+  if (!g_target_process) return;
+  g_public_antifade_runtime.OnBindPipeline(list, stages, application_pipeline);
+  g_public_uid_hide_runtime.OnBindPipeline(list, stages, application_pipeline);
+}
+
+void OnInitPublicCommandList(command_list* list) {
+  if (g_target_process) g_public_uid_hide_runtime.OnInitCommandList(list);
+}
+
+void OnDestroyPublicCommandList(command_list* list) {
+  if (g_target_process) g_public_uid_hide_runtime.OnDestroyCommandList(list);
+}
+
+void OnResetPublicCommandList(command_list* list) {
+  if (g_target_process) g_public_uid_hide_runtime.OnResetCommandList(list);
+}
+
+void OnBindPublicRenderTargets(command_list* list, std::uint32_t count,
+    const resource_view* rtvs, resource_view dsv) {
   if (g_target_process)
-    g_public_antifade_runtime.OnBindPipeline(list, stages, application_pipeline);
+    g_public_uid_hide_runtime.OnBindRenderTargets(list, count, rtvs, dsv);
+}
+
+bool OnBeginPublicRenderPass(command_list* list, std::uint32_t count,
+    const render_pass_render_target_desc* rts,
+    const render_pass_depth_stencil_desc* ds, render_pass_flags flags) {
+  return g_target_process &&
+         g_public_uid_hide_runtime.OnBeginRenderPass(list, count, rts, ds, flags);
+}
+
+bool OnEndPublicRenderPass(command_list* list) {
+  return g_target_process && g_public_uid_hide_runtime.OnEndRenderPass(list);
+}
+
+void OnBindPublicVertexBuffers(command_list* list, std::uint32_t first,
+    std::uint32_t count, const resource* buffers, const std::uint64_t* offsets,
+    const std::uint32_t* strides) {
+  if (g_target_process)
+    g_public_uid_hide_runtime.OnBindVertexBuffers(
+        list, first, count, buffers, offsets, strides);
+}
+
+void OnBindPublicIndexBuffer(command_list* list, resource buffer,
+    std::uint64_t offset, std::uint32_t index_size) {
+  if (g_target_process)
+    g_public_uid_hide_runtime.OnBindIndexBuffer(list, buffer, offset, index_size);
+}
+
+bool OnPublicDrawIndexed(command_list* list, std::uint32_t index_count,
+    std::uint32_t instance_count, std::uint32_t first_index,
+    std::int32_t vertex_offset, std::uint32_t first_instance) {
+  return g_target_process &&
+         g_public_uid_hide_runtime.OnDrawIndexed(
+             list, index_count, instance_count, first_index, vertex_offset,
+             first_instance);
 }
 
 void EmitPublicMemoryTelemetryPresent() {
@@ -151,6 +212,7 @@ void OnPublicMemoryTelemetryPresent(
 void InitializeVariant() {
   g_public_antifade_runtime.set_dxc_runtime_directory(g_addon_directory);
   g_public_antifade_runtime.set_enabled(wuwa_tfr::ConfigFlag(L"EnableTFR", true));
+  g_public_uid_hide_runtime.set_enabled(wuwa_tfr::ConfigFlag(L"HideUID", false));
 }
 
 void RegisterVariantEvents() {
@@ -164,6 +226,25 @@ void RegisterVariantEvents() {
       OnDestroyPublicPipeline);
   reshade::register_event<reshade::addon_event::bind_pipeline>(
       OnBindPublicPipeline);
+  reshade::register_event<reshade::addon_event::init_command_list>(
+      OnInitPublicCommandList);
+  reshade::register_event<reshade::addon_event::destroy_command_list>(
+      OnDestroyPublicCommandList);
+  reshade::register_event<reshade::addon_event::reset_command_list>(
+      OnResetPublicCommandList);
+  reshade::register_event<
+      reshade::addon_event::bind_render_targets_and_depth_stencil>(
+      OnBindPublicRenderTargets);
+  reshade::register_event<reshade::addon_event::begin_render_pass>(
+      OnBeginPublicRenderPass);
+  reshade::register_event<reshade::addon_event::end_render_pass>(
+      OnEndPublicRenderPass);
+  reshade::register_event<reshade::addon_event::bind_vertex_buffers>(
+      OnBindPublicVertexBuffers);
+  reshade::register_event<reshade::addon_event::bind_index_buffer>(
+      OnBindPublicIndexBuffer);
+  reshade::register_event<reshade::addon_event::draw_indexed>(
+      OnPublicDrawIndexed);
   reshade::register_event<reshade::addon_event::present>(
       OnPublicMemoryTelemetryPresent);
 }
@@ -174,6 +255,11 @@ void DrawVariantOverlay() {
   if (ImGui::Checkbox("Remove Transparency Filter", &antifade_enabled)) {
     g_public_antifade_runtime.set_enabled(antifade_enabled);
     wuwa_tfr::SaveConfigFlag(L"EnableTFR", antifade_enabled);
+  }
+  bool hide_uid_enabled = g_public_uid_hide_runtime.enabled();
+  if (ImGui::Checkbox("Hide on-screen UID", &hide_uid_enabled)) {
+    g_public_uid_hide_runtime.set_enabled(hide_uid_enabled);
+    wuwa_tfr::SaveConfigFlag(L"HideUID", hide_uid_enabled);
   }
   bool memory_telemetry_enabled = g_memory_telemetry.enabled();
   if (ImGui::Checkbox("Log memory telemetry (10 s)", &memory_telemetry_enabled))

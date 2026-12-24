@@ -16,6 +16,7 @@
 #include "dev/dev_overlay.hpp"
 #include "dev/dev_runtime.hpp"
 #include "dev/diagnostics/dev_diagnostics.hpp"
+#include "dev/ui_draw_probe.hpp"
 
 extern "C" __declspec(dllexport) const char* NAME =
     "WuwaTFR Dev (diagnostics build)";
@@ -34,6 +35,7 @@ void RegisterVariantEvents() {
   dev::RegisterDevEvents();
   dev::RegisterManualCaptureEvents();
   dev::RegisterFadeControlRuntimeEvents();
+  dev::RegisterUiDrawProbeEvents();
 }
 
 void DrawVariantOverlay() {
@@ -58,6 +60,8 @@ void DrawVariantOverlay() {
       static_cast<unsigned long long>(
           dev::g_dumped_shaders.load(std::memory_order_relaxed)));
 
+  ImGui::Separator();
+  dev::DrawUiDrawProbeOverlay();
   ImGui::Separator();
   dev::DrawFadePrimitiveTargetModes();
   ImGui::Separator();

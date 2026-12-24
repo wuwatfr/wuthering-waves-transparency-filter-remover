@@ -158,6 +158,11 @@ add_executable(memory_telemetry_tests tests/test_memory_telemetry.cpp)
 target_include_directories(memory_telemetry_tests PRIVATE src)
 target_link_libraries(memory_telemetry_tests PRIVATE Threads::Threads)
 
+add_executable(uid_hide_matcher_tests
+  tests/test_uid_hide_matcher.cpp
+  src/uid_hide_matcher.cpp)
+target_include_directories(uid_hide_matcher_tests PRIVATE src)
+
 enable_testing()
 add_test(NAME pipeline_generation_state_tests COMMAND pipeline_generation_state_tests)
 add_test(NAME dxc_validation_policy_tests COMMAND dxc_validation_policy_tests)
@@ -180,6 +185,7 @@ add_test(NAME single_flight_cache_tests COMMAND single_flight_cache_tests)
 add_test(NAME trace_submission_presence_tests COMMAND trace_submission_presence_tests)
 add_test(NAME memory_telemetry_tests COMMAND memory_telemetry_tests
   "${CMAKE_SOURCE_DIR}/src/production/production_module.cpp" "${CMAKE_SOURCE_DIR}/WuwaTFR.ini")
+add_test(NAME uid_hide_matcher_tests COMMAND uid_hide_matcher_tests)
 
 if(WIN32)
   set(RESHADE_INCLUDE_DIR "" CACHE PATH "Directory containing reshade.hpp")
@@ -198,7 +204,9 @@ if(WIN32)
         src/fade_primitive_runtime.cpp
         src/pixel_shader_identity.cpp
         src/pre_fade_fmin_analysis.cpp
-        src/target_dither_bypass.cpp)
+        src/target_dither_bypass.cpp
+        src/uid_hide_matcher.cpp
+        src/uid_hide_runtime.cpp)
       if(DEVTOOLS_VALUE)
         list(APPEND addon_sources
           src/dxil_dither_diagnostic.cpp
@@ -218,6 +226,7 @@ if(WIN32)
           src/dev/dev_module.cpp
           src/dev/dev_overlay.cpp
           src/dev/dev_runtime.cpp
+          src/dev/ui_draw_probe.cpp
           )
       else()
         list(APPEND addon_sources

@@ -91,6 +91,25 @@ void RegisterDevEvents() {
       OnDestroyDevRuntimePipeline);
   reshade::register_event<reshade::addon_event::bind_pipeline>(
       OnBindDevRuntimePipeline);
+  reshade::register_event<reshade::addon_event::init_command_list>(
+      OnInitDevUidCommandList);
+  reshade::register_event<reshade::addon_event::destroy_command_list>(
+      OnDestroyDevUidCommandList);
+  reshade::register_event<reshade::addon_event::reset_command_list>(
+      OnResetDevUidCommandList);
+  reshade::register_event<
+      reshade::addon_event::bind_render_targets_and_depth_stencil>(
+      OnBindDevUidRenderTargets);
+  reshade::register_event<reshade::addon_event::begin_render_pass>(
+      OnBeginDevUidRenderPass);
+  reshade::register_event<reshade::addon_event::end_render_pass>(
+      OnEndDevUidRenderPass);
+  reshade::register_event<reshade::addon_event::bind_vertex_buffers>(
+      OnBindDevUidVertexBuffers);
+  reshade::register_event<reshade::addon_event::bind_index_buffer>(
+      OnBindDevUidIndexBuffer);
+  reshade::register_event<reshade::addon_event::draw_indexed>(
+      OnDevUidDrawIndexed);
 }
 
 }  // namespace wuwa_tfr::dev

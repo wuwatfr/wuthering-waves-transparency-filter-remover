@@ -31,6 +31,16 @@ void DrawFadePrimitiveTargetModes() {
   bool enabled = g_dev_antifade_runtime.enabled();
   if (ImGui::Checkbox("Remove Transparency Filter", &enabled))
     g_dev_antifade_runtime.set_enabled(enabled);
+  bool hide_uid = g_dev_uid_hide_runtime.enabled();
+  if (ImGui::Checkbox("Hide on-screen UID", &hide_uid)) {
+    g_dev_uid_hide_runtime.set_enabled(hide_uid);
+    wuwa_tfr::SaveConfigFlag(L"HideUID", hide_uid);
+  }
+  const auto uid_telemetry = g_dev_uid_hide_runtime.telemetry_snapshot();
+  ImGui::Text(
+      "UID hide: candidate UI text PSOs=%llu | skipped draws=%llu",
+      static_cast<unsigned long long>(uid_telemetry.candidate_psos),
+      static_cast<unsigned long long>(uid_telemetry.skipped_draws_total));
   ImGui::TextDisabled(
       "Replacement is owned entirely by the shared FadePrimitiveRuntime: every "
       "fully verified Fade Primitive v1 shader is matched and prepared; there "
