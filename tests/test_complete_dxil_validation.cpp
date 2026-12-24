@@ -40,5 +40,35 @@ int main(int argc, char** argv) {
   CHECK(output.assembly_succeeded);
   CHECK(output.validation_succeeded);
   CHECK(!bytecode.empty());
+
+  {
+    std::string escape_phi = fixture;
+    const std::string output_line =
+        "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 0, float 1.000000e+00)";
+    const std::size_t at = escape_phi.find(output_line);
+    CHECK(at != std::string::npos);
+    escape_phi.replace(at, output_line.size(),
+        "%escape_phi = phi float [ %26, %10 ], [ 0.000000e+00, %0 ]\n"
+        "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 0, float %escape_phi)");
+    const auto rejected =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(escape_phi);
+    CHECK(!rejected.success);
+    CHECK(rejected.llvm_ir.empty());
+  }
+
+  {
+    std::string escape_discard = fixture;
+    const std::string branch_line = "br label %34";
+    const std::size_t at = escape_discard.find(branch_line);
+    CHECK(at != std::string::npos);
+    escape_discard.insert(at,
+        "%escape_cmp = fcmp fast olt float %28, 5.000000e-01\n"
+        "call void @dx.op.discard(i32 82, i1 %escape_cmp)\n");
+    const auto rejected =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(escape_discard);
+    CHECK(!rejected.success);
+    CHECK(rejected.llvm_ir.empty());
+  }
+
   return 0;
 }

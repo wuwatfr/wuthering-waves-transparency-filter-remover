@@ -69,7 +69,9 @@ static std::string Review(DxcBridge& dxc, const char* bytes, unsigned size, int 
       !status.validation_succeeded || assembled.empty()) return "invalid\t" + error;
   out << "patched\t" << patch.patched_instance_count;
   for (const auto& evidence : patch.instance_evidence) {
-    for (const auto* op : {&evidence.analysis.operand_one, &evidence.analysis.operand_two}) {
+    PreFadeFMinAnalysis resolved = evidence.analysis;
+    ResolvePreFadeCbvRegisters(ir.original_ir, evidence.instance, resolved);
+    for (const auto* op : {&resolved.operand_one, &resolved.operand_two}) {
       out << ':';
       if (op->register_resolved) out << op->cbuffer_space << 'b' << op->cbuffer_register;
       out << '@';

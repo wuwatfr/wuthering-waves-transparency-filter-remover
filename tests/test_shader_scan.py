@@ -74,9 +74,29 @@ class ScanTests(unittest.TestCase):
 
     def test_validation(self):
         ir = (scan.ROOT / "tests/fixtures/fade_primitive_validation.ll").read_bytes()
-        self.assertEqual(self.reviewer.review(ir, "ll")[2], "patched")
+        self.assertEqual(self.reviewer.review(ir, "ll")[2:], ("patched", "1:0b0@4:0b0@8"))
         self.assertEqual(self.reviewer.review(b"unrecognized", "ll")[2], "rejected")
         self.assertEqual(self.reviewer.review(container(), "dxbc")[2], "unsupported")
+
+    def test_rotated_log(self):
+        encode = bytes(i ^ (239 if i % 2 else 165) for i in range(256))
+        with tempfile.TemporaryDirectory() as directory:
+            logs = Path(directory)
+            startup = (b"Log file open, [2026.12.24-21.38.35]\r\n"
+                       b"LogShaderLibrary: Display: Using ../../../Client/Content/"
+                       b"ShaderArchive-Client-PCD3D_SM6.ushaderbytecode for material "
+                       b"shader code. Total 5533 unique\r\n")
+            continuation = (b"[2026.12.24-21.52.33:702][322][GameThread]"
+                            b"Log file open, [2026.12.24-21.52.33]\r\n")
+            (logs / "Client-backup-2026.12.24-21.38.35-2026.12.24-21.52.33.log").write_bytes(
+                b"\x00TP" + startup.translate(encode))
+            active = logs / "Client.log"
+            active.write_bytes(b"\xa5\xf1\xf5" + continuation.translate(encode))
+            self.assertEqual(scan.libraries(active), [
+                {"archive": "ShaderArchive-Client-PCD3D_SM6.ushaderbytecode", "unique": 5533}])
+            (logs / "Client-backup-2026.12.24-21.38.35-2026.12.24-21.52.33.log").unlink()
+            with self.assertRaises(ValueError):
+                scan.libraries(active)
 
     def test_worker_lifetime(self):
         ir = (scan.ROOT / "tests/fixtures/fade_primitive_validation.ll").read_bytes()
