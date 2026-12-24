@@ -5,30 +5,14 @@
 
 #include "addon_shared.hpp"
 #include "dev/dev_inspection.hpp"
+#include "internal_pipeline_event.hpp"
 
 using namespace reshade::api;
 
 namespace wuwa_tfr::dev {
 
-namespace {
-class ScopedInternalPipelineEvent {
- public:
-  ScopedInternalPipelineEvent()
-      : previous_(g_dev_runtime_internal_pipeline_event) {
-    g_dev_runtime_internal_pipeline_event = true;
-  }
-  ~ScopedInternalPipelineEvent() {
-    g_dev_runtime_internal_pipeline_event = previous_;
-  }
-
- private:
-  bool previous_;
-};
-}  // namespace
-
 FadePrimitiveRuntime g_dev_antifade_runtime;
 UidHideRuntime g_dev_uid_hide_runtime;
-thread_local bool g_dev_runtime_internal_pipeline_event = false;
 
 void InitializeDevRuntime() {
   g_dev_antifade_runtime.set_dxc_runtime_directory(g_addon_directory);
@@ -43,34 +27,30 @@ void OnInitDevRuntimeDevice(device* owner) {
 void OnDestroyDevRuntimeDevice(device* owner) {
   if (!g_target_process) return;
   g_dev_uid_hide_runtime.OnDestroyDevice(owner);
-  ScopedInternalPipelineEvent guard;
   g_dev_antifade_runtime.OnDestroyDevice(owner);
 }
 
 void OnInitDevRuntimePipeline(device* owner, pipeline_layout layout,
     std::uint32_t subobject_count, const pipeline_subobject* subobjects,
     pipeline application_pipeline) {
-  if (!g_target_process || g_dev_runtime_internal_pipeline_event) return;
+  if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_dev_uid_hide_runtime.OnInitPipeline(
       owner, layout, subobject_count, subobjects, application_pipeline);
-  ScopedInternalPipelineEvent guard;
   g_dev_antifade_runtime.OnInitPipeline(
       owner, layout, subobject_count, subobjects, application_pipeline);
 }
 
 void OnDestroyDevRuntimePipeline(device* owner, pipeline application_pipeline) {
-  if (!g_target_process || g_dev_runtime_internal_pipeline_event) return;
+  if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_dev_uid_hide_runtime.OnDestroyPipeline(owner, application_pipeline);
-  ScopedInternalPipelineEvent guard;
   g_dev_antifade_runtime.OnDestroyPipeline(owner, application_pipeline);
 }
 
 void OnBindDevRuntimePipeline(command_list* command_list,
     pipeline_stage stages, pipeline application_pipeline) {
-  if (!g_target_process || g_dev_runtime_internal_pipeline_event) return;
+  if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_dev_uid_hide_runtime.OnBindPipeline(
       command_list, stages, application_pipeline);
-  ScopedInternalPipelineEvent guard;
   g_dev_antifade_runtime.OnBindPipeline(
       command_list, stages, application_pipeline);
 }

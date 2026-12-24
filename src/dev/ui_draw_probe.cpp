@@ -20,6 +20,7 @@
 
 #include "addon_shared.hpp"
 #include "dev/dev_runtime.hpp"
+#include "internal_pipeline_event.hpp"
 
 using namespace reshade::api;
 
@@ -319,7 +320,7 @@ void OnProbeDestroySwapchain(swapchain* chain, bool) {
 void OnProbeInitPipeline(device* owner, pipeline_layout,
     std::uint32_t subobject_count, const pipeline_subobject* subobjects,
     pipeline handle) {
-  if (g_dev_runtime_internal_pipeline_event) return;
+  if (wuwa_tfr::IsInternalPipelineEvent()) return;
   if (!g_target_process || !owner || owner->get_api() != device_api::d3d12 ||
       handle.handle == 0 || !subobjects)
     return;
@@ -379,7 +380,7 @@ void OnProbeInitPipeline(device* owner, pipeline_layout,
 }
 
 void OnProbeDestroyPipeline(device* owner, pipeline handle) {
-  if (g_dev_runtime_internal_pipeline_event) return;
+  if (wuwa_tfr::IsInternalPipelineEvent()) return;
   if (!g_target_process || !owner || owner->get_api() != device_api::d3d12 ||
       handle.handle == 0)
     return;
@@ -412,7 +413,7 @@ void OnProbeResetCommandList(command_list* cmd_list) {
 
 void OnProbeBindPipeline(command_list* cmd_list, pipeline_stage stages,
     pipeline handle) {
-  if (g_dev_runtime_internal_pipeline_event) return;
+  if (wuwa_tfr::IsInternalPipelineEvent()) return;
   if (!g_probe_enabled.load(std::memory_order_relaxed)) return;
   if (!cmd_list ||
       (stages & pipeline_stage::pixel_shader) != pipeline_stage::pixel_shader)

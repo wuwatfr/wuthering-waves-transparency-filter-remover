@@ -166,6 +166,7 @@ target_include_directories(uid_hide_matcher_tests PRIVATE src)
 add_executable(uid_hide_state_tests
   tests/test_uid_hide_state.cpp)
 target_include_directories(uid_hide_state_tests PRIVATE src)
+target_link_libraries(uid_hide_state_tests PRIVATE Threads::Threads)
 
 enable_testing()
 add_test(NAME pipeline_generation_state_tests COMMAND pipeline_generation_state_tests)

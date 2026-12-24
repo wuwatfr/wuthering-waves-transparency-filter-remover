@@ -10,6 +10,7 @@
 #include <limits>
 #include <vector>
 
+#include "internal_pipeline_event.hpp"
 #include "uid_hide_matcher.hpp"
 
 using namespace reshade::api;
@@ -235,7 +236,8 @@ void UidHideRuntime::OnDestroyDevice(device* owner) {
 void UidHideRuntime::OnInitPipeline(device* owner, pipeline_layout,
     std::uint32_t subobject_count, const pipeline_subobject* subobjects,
     pipeline application_pipeline) {
-  if (!owner || owner->get_api() != device_api::d3d12 ||
+  if (IsInternalPipelineEvent() || !owner ||
+      owner->get_api() != device_api::d3d12 ||
       application_pipeline.handle == 0)
     return;
   if (!IsCandidateUiTextPipeline(subobject_count, subobjects)) return;
@@ -246,7 +248,8 @@ void UidHideRuntime::OnInitPipeline(device* owner, pipeline_layout,
 
 void UidHideRuntime::OnDestroyPipeline(
     device* owner, pipeline application_pipeline) {
-  if (!owner || owner->get_api() != device_api::d3d12 ||
+  if (IsInternalPipelineEvent() || !owner ||
+      owner->get_api() != device_api::d3d12 ||
       application_pipeline.handle == 0)
     return;
   if (candidate_pso_count_.load(std::memory_order_relaxed) == 0) return;
@@ -283,6 +286,7 @@ void UidHideRuntime::OnResetCommandList(command_list* cmd_list) {
 
 void UidHideRuntime::OnBindPipeline(command_list* cmd_list,
     pipeline_stage stages, pipeline application_pipeline) {
+  if (IsInternalPipelineEvent()) return;
   const std::uint64_t epoch = toggle_.active_epoch();
   if (epoch == 0 || !cmd_list) return;
   if ((stages & pipeline_stage::pixel_shader) != pipeline_stage::pixel_shader)

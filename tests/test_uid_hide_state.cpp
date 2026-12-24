@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 WuwaTFR contributors
 
+#include "internal_pipeline_event.hpp"
 #include "uid_hide_state.hpp"
 
 #include "test_check.hpp"
+
+#include <atomic>
+#include <stdexcept>
+#include <thread>
 
 namespace {
 
@@ -166,6 +171,84 @@ void ResourceRebindsAndResetEnforceCompleteness() {
   CHECK(state.CanEvaluateDraw(toggle.active_epoch()));
 }
 
+void InternalPipelineEventScopesIsolateSyntheticEventsPerThread() {
+  using wuwa_tfr::InternalPipelineEventKind;
+  using wuwa_tfr::IsInternalPipelineEvent;
+  using wuwa_tfr::ScopedInternalPipelineEvent;
+
+  CHECK(!IsInternalPipelineEvent());
+  CHECK(!IsInternalPipelineEvent(InternalPipelineEventKind::Create));
+  CHECK(!IsInternalPipelineEvent(InternalPipelineEventKind::Bind));
+  CHECK(!IsInternalPipelineEvent(InternalPipelineEventKind::Destroy));
+
+  {
+    ScopedInternalPipelineEvent create_guard(InternalPipelineEventKind::Create);
+    CHECK(IsInternalPipelineEvent());
+    CHECK(IsInternalPipelineEvent(InternalPipelineEventKind::Create));
+    CHECK(!IsInternalPipelineEvent(InternalPipelineEventKind::Bind));
+    CHECK(!IsInternalPipelineEvent(InternalPipelineEventKind::Destroy));
+
+    {
+      ScopedInternalPipelineEvent nested_create(
+          InternalPipelineEventKind::Create);
+      ScopedInternalPipelineEvent nested_destroy(
+          InternalPipelineEventKind::Destroy);
+      CHECK(IsInternalPipelineEvent());
+      CHECK(IsInternalPipelineEvent(InternalPipelineEventKind::Create));
+      CHECK(IsInternalPipelineEvent(InternalPipelineEventKind::Destroy));
+    }
+
+    CHECK(IsInternalPipelineEvent());
+    CHECK(IsInternalPipelineEvent(InternalPipelineEventKind::Create));
+    CHECK(!IsInternalPipelineEvent(InternalPipelineEventKind::Destroy));
+
+    std::atomic<bool> peer_saw_internal{true};
+    std::thread peer([&] {
+      peer_saw_internal.store(
+          IsInternalPipelineEvent(), std::memory_order_release);
+    });
+    peer.join();
+    CHECK(!peer_saw_internal.load(std::memory_order_acquire));
+  }
+
+  CHECK(!IsInternalPipelineEvent());
+
+  bool caught = false;
+  try {
+    ScopedInternalPipelineEvent bind_guard(InternalPipelineEventKind::Bind);
+    CHECK(IsInternalPipelineEvent(InternalPipelineEventKind::Bind));
+    throw std::runtime_error("unwind");
+  } catch (const std::runtime_error&) {
+    caught = true;
+  }
+  CHECK(caught);
+  CHECK(!IsInternalPipelineEvent());
+
+  wuwa_tfr::UidHideToggleEpoch toggle;
+  wuwa_tfr::UidHideBindingState state;
+  toggle.set_enabled(true);
+  const std::uint64_t epoch = toggle.active_epoch();
+  BindComplete(state, epoch);
+  CHECK(state.CanEvaluateDraw(epoch));
+
+  auto dispatch_bind = [&](bool candidate_pso) {
+    if (IsInternalPipelineEvent()) return;
+    state.OnBindPipeline(epoch, candidate_pso);
+  };
+
+  {
+    ScopedInternalPipelineEvent synthetic_bind(InternalPipelineEventKind::Bind);
+    dispatch_bind(false);
+  }
+  CHECK(state.CanEvaluateDraw(epoch));
+
+  dispatch_bind(false);
+  CHECK(!state.CanEvaluateDraw(epoch));
+
+  dispatch_bind(true);
+  CHECK(state.CanEvaluateDraw(epoch));
+}
+
 }  // namespace
 
 int main() {
@@ -173,5 +256,6 @@ int main() {
   DisableAndReenableInvalidatesStaleBindings();
   PartialRebindAcrossRepeatedTogglesPreservesOriginalDraw();
   ResourceRebindsAndResetEnforceCompleteness();
+  InternalPipelineEventScopesIsolateSyntheticEventsPerThread();
   return 0;
 }

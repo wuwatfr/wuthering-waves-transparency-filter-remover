@@ -14,6 +14,7 @@
 
 #include "addon_shared.hpp"
 #include "fade_primitive_runtime.hpp"
+#include "internal_pipeline_event.hpp"
 #include "memory_telemetry.hpp"
 #include "uid_hide_runtime.hpp"
 
@@ -80,7 +81,7 @@ void OnDestroyPublicDevice(device* owner) {
 void OnInitPublicPipeline(device* owner, pipeline_layout layout,
     std::uint32_t count, const pipeline_subobject* subobjects,
     pipeline application_pipeline) {
-  if (!g_target_process) return;
+  if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_public_antifade_runtime.OnInitPipeline(
       owner, layout, count, subobjects, application_pipeline);
   g_public_uid_hide_runtime.OnInitPipeline(
@@ -88,14 +89,14 @@ void OnInitPublicPipeline(device* owner, pipeline_layout layout,
 }
 
 void OnDestroyPublicPipeline(device* owner, pipeline application_pipeline) {
-  if (!g_target_process) return;
+  if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_public_antifade_runtime.OnDestroyPipeline(owner, application_pipeline);
   g_public_uid_hide_runtime.OnDestroyPipeline(owner, application_pipeline);
 }
 
 void OnBindPublicPipeline(command_list* list, pipeline_stage stages,
     pipeline application_pipeline) {
-  if (!g_target_process) return;
+  if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_public_antifade_runtime.OnBindPipeline(list, stages, application_pipeline);
   g_public_uid_hide_runtime.OnBindPipeline(list, stages, application_pipeline);
 }

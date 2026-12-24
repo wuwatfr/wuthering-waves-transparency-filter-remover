@@ -8,6 +8,7 @@
 #include "dxc_bridge.hpp"
 #include "fade_primitive_detector.hpp"
 #include "fade_primitive_runtime_observer.hpp"
+#include "internal_pipeline_event.hpp"
 #include "pipeline_replacement_coordinator.hpp"
 #include "pixel_shader_identity.hpp"
 #include "preparation_context_pool.hpp"
@@ -33,19 +34,6 @@ using DeviceId = std::uintptr_t;
 DeviceId DeviceKey(device* value) noexcept {
   return reinterpret_cast<DeviceId>(value);
 }
-
-class ScopedFlag {
- public:
-  explicit ScopedFlag(bool& value) : value_(value), previous_(value) { value_ = true; }
-  ~ScopedFlag() { value_ = previous_; }
- private:
-  bool& value_;
-  bool previous_;
-};
-
-thread_local bool g_internal_create = false;
-thread_local bool g_internal_bind = false;
-thread_local bool g_internal_destroy = false;
 
 struct PreparedShader {
   bool matches = false;
@@ -204,7 +192,7 @@ void FadePrimitiveRuntime::OnDestroyDevice(device* owner) {
   auto teardown = impl_->activity.Deactivate(DeviceKey(owner));
   if (!teardown) return;
   impl_->replacements.OnDestroyOwner(DeviceKey(owner), [owner](pipeline replacement) {
-    ScopedFlag internal(g_internal_destroy);
+    ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Destroy);
     owner->destroy_pipeline(replacement);
   });
   if (impl_->device_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
@@ -214,7 +202,9 @@ void FadePrimitiveRuntime::OnDestroyDevice(device* owner) {
 
 void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
     std::uint32_t count, const pipeline_subobject* subobjects, pipeline application) {
-  if (g_internal_create || !owner || application.handle == 0) return;
+  if (IsInternalPipelineEvent(InternalPipelineEventKind::Create) || !owner ||
+      application.handle == 0)
+    return;
   auto active = impl_->activity.Acquire(DeviceKey(owner));
   if (!active) return;
   const shader_desc* original = nullptr;
@@ -230,7 +220,7 @@ void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
     impl_->observer->OnPipelineInit(observation);
   }
   const auto destroy_replacement = [owner](pipeline replacement) {
-    ScopedFlag internal(g_internal_destroy);
+    ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Destroy);
     owner->destroy_pipeline(replacement);
   };
   const auto init_result = impl_->replacements.OnInit(
@@ -257,7 +247,7 @@ void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
           return std::nullopt;
         }
         pipeline replacement{};
-        ScopedFlag internal(g_internal_create);
+        ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Create);
         if (!owner->create_pipeline(layout, count, replacement_subobjects.data(),
                 &replacement) || replacement.handle == 0) {
           impl_->replacements_failed.fetch_add(1, std::memory_order_relaxed);
@@ -271,26 +261,29 @@ void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
 }
 
 void FadePrimitiveRuntime::OnDestroyPipeline(device* owner, pipeline application) {
-  if (g_internal_destroy || !owner || application.handle == 0) return;
+  if (IsInternalPipelineEvent(InternalPipelineEventKind::Destroy) || !owner ||
+      application.handle == 0)
+    return;
   auto active = impl_->activity.Acquire(DeviceKey(owner));
   if (!active) return;
   impl_->replacements.OnDestroyPipeline(DeviceKey(owner), application.handle,
       [owner](pipeline replacement) {
-        ScopedFlag internal(g_internal_destroy);
+        ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Destroy);
         owner->destroy_pipeline(replacement);
       });
 }
 
 void FadePrimitiveRuntime::OnBindPipeline(command_list* list, pipeline_stage stages,
     pipeline application) {
-  if (g_internal_bind || !impl_->enabled.load(std::memory_order_relaxed) ||
+  if (IsInternalPipelineEvent(InternalPipelineEventKind::Bind) ||
+      !impl_->enabled.load(std::memory_order_relaxed) ||
       !list || (stages & pipeline_stage::pixel_shader) != pipeline_stage::pixel_shader)
     return;
   device* owner = list->get_device();
   if (!owner) return;
   impl_->replacements.OnBind(DeviceKey(owner), application.handle,
       [&](pipeline replacement) {
-        ScopedFlag internal(g_internal_bind);
+        ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Bind);
         list->bind_pipeline(stages, replacement);
         impl_->replacement_binds.fetch_add(1, std::memory_order_relaxed);
       });

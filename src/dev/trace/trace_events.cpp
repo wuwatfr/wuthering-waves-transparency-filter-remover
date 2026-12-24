@@ -10,6 +10,7 @@
 #include "dev/dev_inspection.hpp"
 #include "dev/dev_runtime.hpp"
 #include "dev/trace/trace_report.hpp"
+#include "internal_pipeline_event.hpp"
 #include "pixel_shader_identity.hpp"
 
 using namespace reshade::api;
@@ -29,7 +30,7 @@ void OnInitTracePipeline(
     std::uint32_t subobject_count,
     const pipeline_subobject* subobjects,
     pipeline handle) {
-  if (g_dev_runtime_internal_pipeline_event) return;
+  if (wuwa_tfr::IsInternalPipelineEvent()) return;
   if (!g_target_process || !owner || owner->get_api() != device_api::d3d12 ||
       handle.handle == 0)
     return;
@@ -87,7 +88,7 @@ void OnInitTracePipeline(
 }
 
 void OnDestroyTracePipeline(device* owner, pipeline handle) {
-  if (g_dev_runtime_internal_pipeline_event) return;
+  if (wuwa_tfr::IsInternalPipelineEvent()) return;
   if (!g_target_process || !owner || owner->get_api() != device_api::d3d12 ||
       handle.handle == 0)
     return;
@@ -217,7 +218,7 @@ void OnBindTracePipeline(
     command_list* cmd_list,
     pipeline_stage stages,
     pipeline handle) {
-  if (g_dev_runtime_internal_pipeline_event) return;
+  if (wuwa_tfr::IsInternalPipelineEvent()) return;
   if (!cmd_list ||
       (stages & pipeline_stage::pixel_shader) != pipeline_stage::pixel_shader)
     return;
