@@ -590,13 +590,9 @@ entry:
     CHECK(!result.success);
     CHECK(result.patched_instance_count == 0);
     CHECK(result.llvm_ir.empty());
-    CHECK(result.error.find("share a pre-Fade rewrite range") != std::string::npos);
-    // Both instances individually reached a Matched analysis before the
-    // shared-range check ran; a failure discovered only after the per-
-    // instance loop completed does not truncate already-completed evidence.
-    CHECK(result.instance_evidence.size() == 2);
-    for (const auto& evidence : result.instance_evidence)
-      CHECK(evidence.analysis.status == wuwa_tfr::PreFadeFMinStatus::Matched);
+    CHECK(result.error.find("escapes before the verified merge") !=
+        std::string::npos);
+    CHECK(result.instance_evidence.empty());
   }
 
   // ---- post-patch: the verified primitive itself survives byte-identically ----

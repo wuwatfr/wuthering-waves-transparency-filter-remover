@@ -582,5 +582,82 @@ int main() {
     CHECK(!error.empty());
   }
 
+  {
+    wuwa_tfr::PreFadeFMinAnalysis analysis = ProvenAbsent();
+    analysis.status = wuwa_tfr::PreFadeFMinStatus::ResultEscapesBeforeMerge;
+    analysis.qualifying_fmin_count = 1;
+    CHECK(wuwa_tfr::PreFadeFMinAnalysisIsStructurallyComplete(analysis));
+    CHECK(!wuwa_tfr::PreFadeFMinProvesNoQualifyingCandidate(analysis));
+  }
+
+  {
+    std::string shared_input = BuildIr(kPreFadeRegion);
+    const std::string output_line =
+        "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 3, float %alpha)";
+    const std::size_t at = shared_input.find(output_line);
+    CHECK(at != std::string::npos);
+    shared_input.insert(at,
+        "%shared_color = phi float [ %opA0, %on0 ], [ 0.000000e+00, %entry0 ]\n"
+        "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 0, float %shared_color)\n");
+    const auto analysis = AnalyzeOnly(shared_input);
+    CHECK(analysis.status == wuwa_tfr::PreFadeFMinStatus::Matched);
+    CHECK(analysis.success);
+    CHECK(wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+        shared_input).success);
+  }
+
+  {
+    std::string escape_phi = BuildIr(kPreFadeRegion);
+    const std::string output_line =
+        "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 3, float %alpha)";
+    const std::size_t at = escape_phi.find(output_line);
+    CHECK(at != std::string::npos);
+    escape_phi.insert(at,
+        "%escaped = phi float [ %coverage0, %on0 ], [ 0.000000e+00, %entry0 ]\n"
+        "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 0, float %escaped)\n");
+    const auto analysis = AnalyzeOnly(escape_phi);
+    CHECK(analysis.status == wuwa_tfr::PreFadeFMinStatus::ResultEscapesBeforeMerge);
+    CHECK(!analysis.success);
+    CHECK(analysis.qualifying_fmin_count == 1);
+    const auto patched =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(escape_phi);
+    CHECK(!patched.success);
+    CHECK(patched.llvm_ir.empty());
+  }
+
+  {
+    std::string escape_discard = BuildIr(kPreFadeRegion);
+    const std::string branch_line = "br label %merge0";
+    const std::size_t at = escape_discard.find(branch_line);
+    CHECK(at != std::string::npos);
+    escape_discard.insert(at,
+        "%extra_kill = fcmp fast olt float %twice0, 5.000000e-01\n"
+        "call void @dx.op.discard(i32 82, i1 %extra_kill)\n");
+    const auto analysis = AnalyzeOnly(escape_discard);
+    CHECK(analysis.status == wuwa_tfr::PreFadeFMinStatus::ResultEscapesBeforeMerge);
+    CHECK(!analysis.success);
+    const auto patched =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(escape_discard);
+    CHECK(!patched.success);
+    CHECK(patched.llvm_ir.empty());
+  }
+
+  {
+    std::string side_effect = BuildIr(kPreFadeRegion);
+    const std::string twice_line = "%twice0 = fmul fast float %coverage0, 2.000000e+00";
+    const std::size_t at = side_effect.find(twice_line);
+    CHECK(at != std::string::npos);
+    side_effect.replace(at, twice_line.size(),
+        "%observed = call float @side_effect(float %coverage0)\n"
+        "%twice0 = fmul fast float %observed, 2.000000e+00");
+    const auto analysis = AnalyzeOnly(side_effect);
+    CHECK(analysis.status == wuwa_tfr::PreFadeFMinStatus::ResultEscapesBeforeMerge);
+    CHECK(!analysis.success);
+    const auto patched =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(side_effect);
+    CHECK(!patched.success);
+    CHECK(patched.llvm_ir.empty());
+  }
+
   return 0;
 }

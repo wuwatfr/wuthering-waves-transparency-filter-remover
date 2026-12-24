@@ -30,6 +30,7 @@ enum class PreFadeFMinStatus : std::uint8_t {
   AmbiguousCandidates,
   OperandsNotAdjacent,
   OperandsReversed,
+  ResultEscapesBeforeMerge,
   InvalidInstanceIdentity,
   FunctionNotUniquelyLocated,
   FunctionNotParsable,

@@ -35,6 +35,7 @@ struct FunctionLine {
 struct ParsedFunction {
   std::vector<FunctionLine> lines;
   std::unordered_map<std::string, std::size_t> definitions;
+  std::unordered_map<std::string_view, std::vector<std::size_t>> users;
   bool complete = true;
 };
 
@@ -98,6 +99,11 @@ ParsedFunction ParseFunctionBlock(
       if (!line.lhs.empty() &&
           !function.definitions.emplace(std::string(line.lhs), index).second)
         function.complete = false;
+      const std::string_view operands = line.lhs.empty() ? line.code : line.rhs;
+      std::unordered_set<std::string_view> unique_operands;
+      for (const std::string_view value : SsaValues(operands))
+        if (unique_operands.insert(value).second)
+          function.users[value].push_back(index);
       function.lines.push_back(line);
     }
     if (newline == std::string::npos || newline >= block_end) break;
@@ -412,6 +418,67 @@ std::vector<FMinCandidate> FindQualifyingFMinCandidates(
   return candidates;
 }
 
+bool IsPurePreMergeInstruction(const FunctionLine& line) noexcept {
+  if (line.lhs.empty()) return false;
+  const std::string_view rhs = Trim(line.rhs);
+  if (rhs.empty()) return false;
+  std::size_t opcode_end = 0;
+  while (opcode_end < rhs.size() &&
+      std::isspace(static_cast<unsigned char>(rhs[opcode_end])) == 0 &&
+      rhs[opcode_end] != ',' && rhs[opcode_end] != '(')
+    ++opcode_end;
+  const std::string_view opcode = rhs.substr(0, opcode_end);
+  constexpr std::array<std::string_view, 35> kPureOpcodes = {
+      "fadd", "fsub", "fmul", "fdiv", "frem",
+      "add", "sub", "mul", "udiv", "sdiv", "urem", "srem",
+      "shl", "lshr", "ashr", "and", "or", "xor",
+      "icmp", "fcmp", "phi", "select", "freeze",
+      "trunc", "zext", "sext", "fptrunc", "fpext", "fptoui", "fptosi",
+      "uitofp", "sitofp", "bitcast", "extractvalue", "insertvalue"};
+  if (std::find(kPureOpcodes.begin(), kPureOpcodes.end(), opcode) !=
+      kPureOpcodes.end())
+    return true;
+  std::uint32_t dx_opcode = 0;
+  if (ParseDxOpBinaryF32(rhs, dx_opcode))
+    return dx_opcode == 35 || dx_opcode == 36;
+  if (ParseDxOpUnaryF32(rhs, dx_opcode))
+    return dx_opcode == 7;
+  return false;
+}
+
+bool AreForwardUsesExclusiveToMerge(const ParsedFunction& function,
+    const Slice& backward_slice, std::string_view fmin_lhs,
+    std::string_view enabled_value, std::string_view merge_value) {
+  if (fmin_lhs.empty() || merge_value.empty() || fmin_lhs == merge_value)
+    return false;
+  bool reached_merge = false;
+  std::unordered_set<std::string_view> visited;
+  std::vector<std::string_view> pending{fmin_lhs};
+  while (!pending.empty()) {
+    const std::string_view value = pending.back();
+    pending.pop_back();
+    if (!visited.insert(value).second) continue;
+    const auto found = function.users.find(value);
+    if (found == function.users.end() || found->second.empty()) return false;
+    for (const std::size_t index : found->second) {
+      const FunctionLine& user = function.lines[index];
+      if (user.lhs == merge_value) {
+        if (value != enabled_value) return false;
+        reached_merge = true;
+        continue;
+      }
+      if (user.lhs.empty() ||
+          !backward_slice.values.contains(std::string(user.lhs)) ||
+          !IsPurePreMergeInstruction(user))
+        return false;
+      pending.push_back(user.lhs);
+    }
+    if (visited.size() >= kBackwardSliceLimit && !pending.empty())
+      return false;
+  }
+  return reached_merge;
+}
+
 }
 
 const char* PreFadeFMinStatusName(PreFadeFMinStatus status) noexcept {
@@ -421,6 +488,8 @@ const char* PreFadeFMinStatusName(PreFadeFMinStatus status) noexcept {
     case PreFadeFMinStatus::AmbiguousCandidates: return "ambiguous_candidates";
     case PreFadeFMinStatus::OperandsNotAdjacent: return "operands_not_adjacent";
     case PreFadeFMinStatus::OperandsReversed: return "operands_reversed";
+    case PreFadeFMinStatus::ResultEscapesBeforeMerge:
+      return "result_escapes_before_merge";
     case PreFadeFMinStatus::InvalidInstanceIdentity: return "invalid_instance_identity";
     case PreFadeFMinStatus::FunctionNotUniquelyLocated:
       return "function_not_uniquely_located";
@@ -438,7 +507,8 @@ bool PreFadeFMinAnalysisIsStructurallyComplete(
           analysis.status == PreFadeFMinStatus::NoQualifyingCandidate ||
           analysis.status == PreFadeFMinStatus::AmbiguousCandidates ||
           analysis.status == PreFadeFMinStatus::OperandsNotAdjacent ||
-          analysis.status == PreFadeFMinStatus::OperandsReversed);
+          analysis.status == PreFadeFMinStatus::OperandsReversed ||
+          analysis.status == PreFadeFMinStatus::ResultEscapesBeforeMerge);
 }
 
 bool PreFadeFMinProvesNoQualifyingCandidate(
@@ -679,6 +749,14 @@ PreFadeFMinAnalysis AnalyzePreFadeFMinForInstance(
     result.status = PreFadeFMinStatus::OperandsReversed;
     result.error = "qualifying pre-Fade FMin operands are adjacent but "
         "reversed: operand 2 precedes operand 1";
+    return result;
+  }
+
+  if (!AreForwardUsesExclusiveToMerge(function, slice,
+          result.fmin_result_identity, enabled_value, instance.merge_value)) {
+    result.status = PreFadeFMinStatus::ResultEscapesBeforeMerge;
+    result.error = "qualifying pre-Fade FMin result or intermediate escapes "
+        "before the verified merge";
     return result;
   }
 
