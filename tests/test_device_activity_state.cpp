@@ -68,6 +68,48 @@ int main() {
   CHECK(state.Activate(1));
   CHECK(!state.Activate(1));
   CHECK(state.Acquire(1));
+
+  {
+    auto active1 = state.Acquire(1);
+    CHECK(active1);
+    auto moved_active1 = std::move(active1);
+    CHECK(!active1);
+    CHECK(moved_active1);
+    CHECK(state.Acquire(1));
+    CHECK(state.Activate(3));
+    CHECK(state.Acquire(3));
+    {
+      auto teardown3 = state.Deactivate(3);
+      CHECK(teardown3);
+      CHECK(!state.Acquire(3));
+      CHECK(!state.Activate(3));
+      CHECK(!state.Deactivate(3));
+      CHECK(state.Acquire(1));
+      CHECK(state.Activate(4));
+      CHECK(state.Acquire(4));
+    }
+    CHECK(state.Activate(3));
+    CHECK(state.Deactivate(3));
+    CHECK(state.Deactivate(4));
+  }
+
+  {
+    auto active2 = state.Acquire(2);
+    CHECK(active2);
+    auto teardown1 = state.Deactivate(1);
+    CHECK(teardown1);
+    auto moved_teardown1 = std::move(teardown1);
+    CHECK(!teardown1);
+    CHECK(moved_teardown1);
+    CHECK(!state.Acquire(1));
+    CHECK(!state.Activate(1));
+    CHECK(!state.Deactivate(1));
+    CHECK(state.Acquire(2));
+  }
+  CHECK(state.Activate(1));
+  CHECK(state.Deactivate(1));
+  CHECK(state.Deactivate(2));
+
   std::cout << "device activity lifecycle tests passed\n";
   return 0;
 }
