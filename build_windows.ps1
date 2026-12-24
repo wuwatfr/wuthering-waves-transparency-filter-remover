@@ -204,6 +204,7 @@ $testTargets = @(
     'memory_telemetry_tests',
     'uid_hide_matcher_tests',
     'uid_hide_state_tests',
+    'indexed_buffer_bounds_tests',
     'trace_submission_presence_tests',
     'complete_dxil_validation_tests'
 )

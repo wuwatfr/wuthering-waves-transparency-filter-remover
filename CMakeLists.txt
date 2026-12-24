@@ -168,6 +168,10 @@ add_executable(uid_hide_state_tests
 target_include_directories(uid_hide_state_tests PRIVATE src)
 target_link_libraries(uid_hide_state_tests PRIVATE Threads::Threads)
 
+add_executable(indexed_buffer_bounds_tests
+  tests/test_indexed_buffer_bounds.cpp)
+target_include_directories(indexed_buffer_bounds_tests PRIVATE src)
+
 enable_testing()
 add_test(NAME pipeline_generation_state_tests COMMAND pipeline_generation_state_tests)
 add_test(NAME dxc_validation_policy_tests COMMAND dxc_validation_policy_tests)
@@ -192,6 +196,7 @@ add_test(NAME memory_telemetry_tests COMMAND memory_telemetry_tests
   "${CMAKE_SOURCE_DIR}/src/production/production_module.cpp" "${CMAKE_SOURCE_DIR}/WuwaTFR.ini")
 add_test(NAME uid_hide_matcher_tests COMMAND uid_hide_matcher_tests)
 add_test(NAME uid_hide_state_tests COMMAND uid_hide_state_tests)
+add_test(NAME indexed_buffer_bounds_tests COMMAND indexed_buffer_bounds_tests)
 
 if(WIN32)
   set(RESHADE_INCLUDE_DIR "" CACHE PATH "Directory containing reshade.hpp")

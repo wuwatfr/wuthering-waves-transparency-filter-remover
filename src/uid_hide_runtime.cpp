@@ -4,12 +4,9 @@
 #include "uid_hide_runtime.hpp"
 
 #ifdef _WIN32
-#include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <limits>
-#include <vector>
+#include <array>
 
+#include "indexed_buffer_bounds.hpp"
 #include "internal_pipeline_event.hpp"
 #include "uid_hide_matcher.hpp"
 
@@ -90,6 +87,7 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
   if (!b.ib_known || b.ib_handle == 0 ||
       (b.ib_index_size != 2 && b.ib_index_size != 4))
     return false;
+  if (index_count == 0 || index_count > kUidMaxIndexCount) return false;
 
   const resource rt_res =
       state.owner->get_resource_from_view(resource_view{b.rt0_view});
@@ -112,105 +110,54 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
       ib_desc.heap != memory_heap::upload)
     return false;
 
-  const std::uint64_t ib_start =
-      b.ib_offset +
-      static_cast<std::uint64_t>(first_index) * b.ib_index_size;
-  const std::uint64_t ib_bytes =
-      static_cast<std::uint64_t>(index_count) * b.ib_index_size;
-  if (ib_start > ib_desc.buffer.size ||
-      ib_bytes > ib_desc.buffer.size - ib_start)
+  IndexedBufferBoundsRequest req;
+  req.ib_size = ib_desc.buffer.size;
+  req.ib_offset = b.ib_offset;
+  req.ib_index_size = b.ib_index_size;
+  req.first_index = first_index;
+  req.index_count = index_count;
+  req.vertex_offset = vertex_offset;
+  req.vb_size = vb_desc.buffer.size;
+  req.vb_offset = b.vb0_offset;
+  req.vb_stride = b.vb0_stride;
+  req.non_finite_policy = NonFiniteVertexPolicy::RejectDraw;
+
+  std::array<std::uint32_t, kUidMaxIndexCount> scratch{};
+  IndexedVertexBounds bounds;
+  const auto map_region = [&](std::uint64_t handle, std::uint64_t start,
+                              std::uint64_t size) -> const void* {
+    void* ptr = nullptr;
+    if (!state.owner->map_buffer_region(
+            resource{handle}, start, size, map_access::read_only, &ptr))
+      return nullptr;
+    return ptr;
+  };
+  if (!ReadIndexedBufferBounds(
+          req, scratch.data(), scratch.size(),
+          [&](std::uint64_t start, std::uint64_t size) {
+            return map_region(b.ib_handle, start, size);
+          },
+          [&]() noexcept {
+            state.owner->unmap_buffer_region(resource{b.ib_handle});
+          },
+          [&](std::uint64_t start, std::uint64_t size) {
+            return map_region(b.vb0_handle, start, size);
+          },
+          [&]() noexcept {
+            state.owner->unmap_buffer_region(resource{b.vb0_handle});
+          },
+          bounds))
     return false;
-
-  void* ib_ptr = nullptr;
-  if (!state.owner->map_buffer_region(
-          resource{b.ib_handle}, ib_start, ib_bytes,
-          map_access::read_only, &ib_ptr) ||
-      !ib_ptr)
-    return false;
-
-  std::vector<std::uint32_t> verts;
-  verts.reserve(index_count);
-  std::uint32_t min_v = std::numeric_limits<std::uint32_t>::max();
-  std::uint32_t max_v = 0;
-  bool valid_indices = true;
-  const auto* ib_bytes_ptr = static_cast<const std::uint8_t*>(ib_ptr);
-  for (std::uint32_t i = 0; i < index_count; ++i) {
-    std::uint32_t raw = 0;
-    if (b.ib_index_size == 2) {
-      std::uint16_t v16 = 0;
-      std::memcpy(&v16, ib_bytes_ptr + static_cast<std::size_t>(i) * 2, 2);
-      raw = v16;
-    } else {
-      std::memcpy(&raw, ib_bytes_ptr + static_cast<std::size_t>(i) * 4, 4);
-    }
-    const std::int64_t adjusted =
-        static_cast<std::int64_t>(raw) +
-        static_cast<std::int64_t>(vertex_offset);
-    if (adjusted < 0 || adjusted > 0x7FFFFFFFll) {
-      valid_indices = false;
-      break;
-    }
-    const auto v = static_cast<std::uint32_t>(adjusted);
-    verts.push_back(v);
-    if (v < min_v) min_v = v;
-    if (v > max_v) max_v = v;
-  }
-  state.owner->unmap_buffer_region(resource{b.ib_handle});
-  if (!valid_indices || verts.empty() || min_v > max_v) return false;
-
-  const std::uint64_t vb_start =
-      b.vb0_offset +
-      static_cast<std::uint64_t>(min_v) * b.vb0_stride;
-  const std::uint64_t vb_span =
-      static_cast<std::uint64_t>(max_v - min_v + 1) * b.vb0_stride;
-  if (vb_start > vb_desc.buffer.size ||
-      vb_span > vb_desc.buffer.size - vb_start)
-    return false;
-
-  void* vb_ptr = nullptr;
-  if (!state.owner->map_buffer_region(
-          resource{b.vb0_handle}, vb_start, vb_span,
-          map_access::read_only, &vb_ptr) ||
-      !vb_ptr)
-    return false;
-
-  float min_x = std::numeric_limits<float>::infinity();
-  float max_x = -std::numeric_limits<float>::infinity();
-  float min_y = std::numeric_limits<float>::infinity();
-  float max_y = -std::numeric_limits<float>::infinity();
-  float min_z = std::numeric_limits<float>::infinity();
-  float max_z = -std::numeric_limits<float>::infinity();
-  const auto* vb_bytes_ptr = static_cast<const std::uint8_t*>(vb_ptr);
-  bool valid_verts = true;
-  for (std::uint32_t v : verts) {
-    const std::uint64_t rel =
-        static_cast<std::uint64_t>(v - min_v) * b.vb0_stride;
-    float pos[3]{};
-    std::memcpy(pos, vb_bytes_ptr + rel, sizeof(pos));
-    if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) ||
-        !std::isfinite(pos[2])) {
-      valid_verts = false;
-      break;
-    }
-    min_x = std::min(min_x, pos[0]);
-    max_x = std::max(max_x, pos[0]);
-    min_y = std::min(min_y, pos[1]);
-    max_y = std::max(max_y, pos[1]);
-    min_z = std::min(min_z, pos[2]);
-    max_z = std::max(max_z, pos[2]);
-  }
-  state.owner->unmap_buffer_region(resource{b.vb0_handle});
-  if (!valid_verts) return false;
 
   out.rt_width = rt_desc.texture.width;
   out.rt_height = rt_desc.texture.height;
   out.index_count = index_count;
-  out.min_x = min_x;
-  out.max_x = max_x;
-  out.min_y = min_y;
-  out.max_y = max_y;
-  out.min_z = min_z;
-  out.max_z = max_z;
+  out.min_x = bounds.min_x;
+  out.max_x = bounds.max_x;
+  out.min_y = bounds.min_y;
+  out.max_y = bounds.max_y;
+  out.min_z = bounds.min_z;
+  out.max_z = bounds.max_z;
   return true;
 }
 
