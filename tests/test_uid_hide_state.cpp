@@ -16,6 +16,7 @@ void BindComplete(
     wuwa_tfr::UidHideBindingState& state, std::uint64_t epoch) noexcept {
   state.OnBindPipeline(epoch, true);
   state.OnBindRenderTargets(epoch, 1, 100);
+  state.OnBindViewport0(epoch, 2560.0f, 1600.0f);
   state.OnBindVertexBuffer0(epoch, 200, 0, 24);
   state.OnBindIndexBuffer(epoch, 300, 0, 2);
 }
@@ -66,12 +67,16 @@ void DisableAndReenableInvalidatesStaleBindings() {
   state.OnBindRenderTargets(toggle.active_epoch(), 1, 101);
   CHECK(!state.CanEvaluateDraw(toggle.active_epoch()));
 
+  state.OnBindViewport0(toggle.active_epoch(), 2560.0f, 1080.0f);
+  CHECK(!state.CanEvaluateDraw(toggle.active_epoch()));
+
   state.OnBindVertexBuffer0(toggle.active_epoch(), 201, 16, 24);
   CHECK(!state.CanEvaluateDraw(toggle.active_epoch()));
 
   state.OnBindIndexBuffer(toggle.active_epoch(), 301, 8, 4);
   CHECK(state.CanEvaluateDraw(toggle.active_epoch()));
   CHECK(state.rt0_view == 101);
+  CHECK(state.vp0_width == 2560.0f && state.vp0_height == 1080.0f);
   CHECK(state.vb0_handle == 201 && state.vb0_offset == 16);
   CHECK(state.ib_handle == 301 && state.ib_offset == 8 && state.ib_index_size == 4);
 }
@@ -113,6 +118,19 @@ void PartialRebindAcrossRepeatedTogglesPreservesOriginalDraw() {
   state.OnBindPipeline(toggle.active_epoch(), true);
   state.OnBindRenderTargets(toggle.active_epoch(), 1, 102);
   state.OnBindVertexBuffer0(toggle.active_epoch(), 202, 0, 24);
+  state.OnBindIndexBuffer(toggle.active_epoch(), 302, 0, 2);
+  CHECK(!state.vp0_known);
+  CHECK(!state.CanEvaluateDraw(toggle.active_epoch()));
+
+  state.OnBindViewport0(toggle.active_epoch(), 2560.0f, 1600.0f);
+  CHECK(state.CanEvaluateDraw(toggle.active_epoch()));
+
+  toggle.set_enabled(false);
+  toggle.set_enabled(true);
+  state.OnBindPipeline(toggle.active_epoch(), true);
+  state.OnBindRenderTargets(toggle.active_epoch(), 1, 102);
+  state.OnBindViewport0(toggle.active_epoch(), 2560.0f, 1600.0f);
+  state.OnBindVertexBuffer0(toggle.active_epoch(), 202, 0, 24);
   CHECK(!state.ib_known);
   CHECK(!state.CanEvaluateDraw(toggle.active_epoch()));
 
@@ -139,6 +157,11 @@ void ResourceRebindsAndResetEnforceCompleteness() {
   state.OnBindRenderTargets(epoch, 2, 100);
   CHECK(!state.CanEvaluateDraw(epoch));
   state.OnBindRenderTargets(epoch, 1, 100);
+  CHECK(state.CanEvaluateDraw(epoch));
+
+  state.OnBindViewport0(epoch, 0.0f, 1080.0f);
+  CHECK(!state.CanEvaluateDraw(epoch));
+  state.OnBindViewport0(epoch, 2560.0f, 1080.0f);
   CHECK(state.CanEvaluateDraw(epoch));
 
   state.OnBindVertexBuffer0(epoch, 0, 0, 0);

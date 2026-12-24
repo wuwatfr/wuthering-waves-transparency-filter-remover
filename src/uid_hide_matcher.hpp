@@ -11,6 +11,8 @@ namespace wuwa_tfr {
 struct UidDrawCandidateMetrics {
   std::uint32_t rt_width = 0;
   std::uint32_t rt_height = 0;
+  float vp_width = 0.0f;
+  float vp_height = 0.0f;
   std::uint32_t index_count = 0;
   std::uint32_t instance_count = 0;
   float min_x = 0.0f;

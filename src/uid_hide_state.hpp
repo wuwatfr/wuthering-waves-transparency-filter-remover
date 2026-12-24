@@ -40,6 +40,9 @@ struct UidHideBindingState {
   bool rt_known = false;
   std::uint32_t rt_count = 0;
   std::uint64_t rt0_view = 0;
+  bool vp0_known = false;
+  float vp0_width = 0.0f;
+  float vp0_height = 0.0f;
   bool vb0_known = false;
   std::uint64_t vb0_handle = 0;
   std::uint64_t vb0_offset = 0;
@@ -56,6 +59,9 @@ struct UidHideBindingState {
     rt_known = false;
     rt_count = 0;
     rt0_view = 0;
+    vp0_known = false;
+    vp0_width = 0.0f;
+    vp0_height = 0.0f;
     vb0_known = false;
     vb0_handle = 0;
     vb0_offset = 0;
@@ -97,6 +103,15 @@ struct UidHideBindingState {
     rt0_view = 0;
   }
 
+  void OnBindViewport0(
+      std::uint64_t epoch, float width, float height) noexcept {
+    if (epoch == 0) return;
+    SyncEpoch(epoch);
+    vp0_known = true;
+    vp0_width = width;
+    vp0_height = height;
+  }
+
   void OnBindVertexBuffer0(std::uint64_t epoch, std::uint64_t handle,
       std::uint64_t offset, std::uint32_t stride) noexcept {
     if (epoch == 0) return;
@@ -121,8 +136,9 @@ struct UidHideBindingState {
     if (epoch == 0) return false;
     SyncEpoch(epoch);
     return pso_known && candidate_pso_bound && rt_known && rt_count == 1 &&
-           rt0_view != 0 && vb0_known && vb0_handle != 0 && vb0_stride >= 12 &&
-           ib_known && ib_handle != 0 &&
+           rt0_view != 0 && vp0_known && vp0_width > 0.0f &&
+           vp0_height > 0.0f && vb0_known && vb0_handle != 0 &&
+           vb0_stride >= 12 && ib_known && ib_handle != 0 &&
            (ib_index_size == 2 || ib_index_size == 4);
   }
 };

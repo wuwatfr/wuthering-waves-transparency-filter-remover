@@ -87,6 +87,13 @@ bool OnEndDevUidRenderPass(command_list* command_list) {
          g_dev_uid_hide_runtime.OnEndRenderPass(command_list);
 }
 
+void OnBindDevUidViewports(command_list* command_list, std::uint32_t first,
+    std::uint32_t count, const viewport* viewports) {
+  if (g_target_process)
+    g_dev_uid_hide_runtime.OnBindViewports(
+        command_list, first, count, viewports);
+}
+
 void OnBindDevUidVertexBuffers(command_list* command_list, std::uint32_t first,
     std::uint32_t count, const resource* buffers, const std::uint64_t* offsets,
     const std::uint32_t* strides) {

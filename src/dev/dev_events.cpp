@@ -104,6 +104,8 @@ void RegisterDevEvents() {
       OnBeginDevUidRenderPass);
   reshade::register_event<reshade::addon_event::end_render_pass>(
       OnEndDevUidRenderPass);
+  reshade::register_event<reshade::addon_event::bind_viewports>(
+      OnBindDevUidViewports);
   reshade::register_event<reshade::addon_event::bind_vertex_buffers>(
       OnBindDevUidVertexBuffers);
   reshade::register_event<reshade::addon_event::bind_index_buffer>(

@@ -130,6 +130,12 @@ bool OnEndPublicRenderPass(command_list* list) {
   return g_target_process && g_public_uid_hide_runtime.OnEndRenderPass(list);
 }
 
+void OnBindPublicViewports(command_list* list, std::uint32_t first,
+    std::uint32_t count, const viewport* viewports) {
+  if (g_target_process)
+    g_public_uid_hide_runtime.OnBindViewports(list, first, count, viewports);
+}
+
 void OnBindPublicVertexBuffers(command_list* list, std::uint32_t first,
     std::uint32_t count, const resource* buffers, const std::uint64_t* offsets,
     const std::uint32_t* strides) {
@@ -240,6 +246,8 @@ void RegisterVariantEvents() {
       OnBeginPublicRenderPass);
   reshade::register_event<reshade::addon_event::end_render_pass>(
       OnEndPublicRenderPass);
+  reshade::register_event<reshade::addon_event::bind_viewports>(
+      OnBindPublicViewports);
   reshade::register_event<reshade::addon_event::bind_vertex_buffers>(
       OnBindPublicVertexBuffers);
   reshade::register_event<reshade::addon_event::bind_index_buffer>(

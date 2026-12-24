@@ -169,57 +169,95 @@ void RejectsMalformedContainers() {
 
 void MatchesBottomRightUidAcrossLanguagesAndResolutions() {
   wuwa_tfr::UidDrawCandidateMetrics m1600_cn{
-      2560, 1600, 156, 1, 972.9f, 1208.9f, -800.0f, -770.0f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      972.9f, 1208.9f, -800.0f, -770.0f, 0.0f, 0.0f};
   CHECK(wuwa_tfr::IsBottomRightUidDraw(m1600_cn));
 
   wuwa_tfr::UidDrawCandidateMetrics m1600_en{
-      2560, 1600, 192, 1, 918.0f, 1208.9f, -800.0f, -770.0f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 192, 1,
+      918.0f, 1208.9f, -800.0f, -770.0f, 0.0f, 0.0f};
   CHECK(wuwa_tfr::IsBottomRightUidDraw(m1600_en));
 
+  wuwa_tfr::UidDrawCandidateMetrics m1600_cutscene{
+      2560, 1600, 2560.0f, 1080.0f, 156, 1,
+      1399.5f, 1635.5f, -720.0f, -690.0f, 0.0f, 0.0f};
+  CHECK(wuwa_tfr::IsBottomRightUidDraw(m1600_cutscene));
+
   wuwa_tfr::UidDrawCandidateMetrics m1080{
-      1920, 1080, 156, 1, 720.0f, 912.0f, -540.0f, -518.0f, 0.0f, 0.0f};
+      1920, 1080, 1920.0f, 1080.0f, 156, 1,
+      720.0f, 912.0f, -540.0f, -518.0f, 0.0f, 0.0f};
   CHECK(wuwa_tfr::IsBottomRightUidDraw(m1080));
 
+  wuwa_tfr::UidDrawCandidateMetrics m1080_cutscene{
+      1920, 1080, 1920.0f, 810.0f, 156, 1,
+      1049.6f, 1226.6f, -540.0f, -517.5f, 0.0f, 0.0f};
+  CHECK(wuwa_tfr::IsBottomRightUidDraw(m1080_cutscene));
+
   wuwa_tfr::UidDrawCandidateMetrics m4k{
-      3840, 2160, 192, 1, 1380.0f, 1824.0f, -1080.0f, -1036.0f, 0.0f, 0.0f};
+      3840, 2160, 3840.0f, 2160.0f, 192, 1,
+      1380.0f, 1824.0f, -1080.0f, -1036.0f, 0.0f, 0.0f};
   CHECK(wuwa_tfr::IsBottomRightUidDraw(m4k));
 
   wuwa_tfr::UidDrawCandidateMetrics m21x9{
-      3440, 1440, 192, 1, 1320.0f, 1656.0f, -720.0f, -692.0f, 0.0f, 0.0f};
+      3440, 1440, 3440.0f, 1440.0f, 192, 1,
+      1320.0f, 1656.0f, -720.0f, -692.0f, 0.0f, 0.0f};
   CHECK(wuwa_tfr::IsBottomRightUidDraw(m21x9));
+
+  wuwa_tfr::UidDrawCandidateMetrics m21x9_pillarbox_cutscene{
+      3440, 1440, 2560.0f, 1440.0f, 156, 1,
+      972.9f, 1208.9f, -720.0f, -690.0f, 0.0f, 0.0f};
+  CHECK(wuwa_tfr::IsBottomRightUidDraw(m21x9_pillarbox_cutscene));
 }
 
 void RejectsOtherHudTextsAndInvalidMetrics() {
+  wuwa_tfr::UidDrawCandidateMetrics cutscene_subtitle{
+      2560, 1600, 2560.0f, 1080.0f, 72, 1,
+      -77.0f, 79.0f, -408.0f, -353.0f, 0.0f, 0.0f};
+  CHECK(!wuwa_tfr::IsBottomRightUidDraw(cutscene_subtitle));
+
+  wuwa_tfr::UidDrawCandidateMetrics missing_viewport{
+      2560, 1600, 0.0f, 0.0f, 156, 1,
+      972.9f, 1208.9f, -800.0f, -770.0f, 0.0f, 0.0f};
+  CHECK(!wuwa_tfr::IsBottomRightUidDraw(missing_viewport));
+
   wuwa_tfr::UidDrawCandidateMetrics bottom_left{
-      2560, 1600, 456, 1, -1226.0f, -581.0f, -796.0f, -768.0f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 456, 1,
+      -1226.0f, -581.0f, -796.0f, -768.0f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(bottom_left));
 
   wuwa_tfr::UidDrawCandidateMetrics top_right_ping{
-      2560, 1600, 120, 1, 1136.5f, 1208.5f, 663.5f, 686.5f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 120, 1,
+      1136.5f, 1208.5f, 663.5f, 686.5f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(top_right_ping));
 
   wuwa_tfr::UidDrawCandidateMetrics center_hp{
-      2560, 1600, 66, 1, -78.0f, 78.0f, -10.0f, 10.0f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 66, 1,
+      -78.0f, 78.0f, -10.0f, 10.0f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(center_hp));
 
   wuwa_tfr::UidDrawCandidateMetrics quest_block{
-      2560, 1600, 528, 1, 94.0f, 475.0f, -174.0f, 1.0f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 528, 1,
+      94.0f, 475.0f, -174.0f, 1.0f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(quest_block));
 
   wuwa_tfr::UidDrawCandidateMetrics single_quad{
-      2560, 1600, 6, 1, 972.9f, 1208.9f, -800.0f, -770.0f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 6, 1,
+      972.9f, 1208.9f, -800.0f, -770.0f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(single_quad));
 
   wuwa_tfr::UidDrawCandidateMetrics non_flat{
-      2560, 1600, 156, 1, 972.9f, 1208.9f, -800.0f, -770.0f, 5.0f, 5.0f};
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      972.9f, 1208.9f, -800.0f, -770.0f, 5.0f, 5.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(non_flat));
 
   wuwa_tfr::UidDrawCandidateMetrics tall_box{
-      2560, 1600, 156, 1, 972.9f, 1208.9f, -800.0f, -650.0f, 0.0f, 0.0f};
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      972.9f, 1208.9f, -800.0f, -650.0f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(tall_box));
 
   wuwa_tfr::UidDrawCandidateMetrics nan_bounds{
-      2560, 1600, 156, 1, std::numeric_limits<float>::quiet_NaN(), 1208.9f,
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      std::numeric_limits<float>::quiet_NaN(), 1208.9f,
       -800.0f, -770.0f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(nan_bounds));
 }

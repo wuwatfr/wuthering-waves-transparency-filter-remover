@@ -3,6 +3,7 @@
 
 #include "uid_hide_matcher.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string_view>
@@ -160,6 +161,9 @@ bool IsUiTextPixelShaderContainer(const void* code, std::size_t size) noexcept {
 
 bool IsBottomRightUidDraw(const UidDrawCandidateMetrics& m) noexcept {
   if (m.rt_width < 640 || m.rt_height < 360) return false;
+  if (!std::isfinite(m.vp_width) || !std::isfinite(m.vp_height) ||
+      m.vp_width < 640.0f || m.vp_height < 240.0f)
+    return false;
   if (m.instance_count != 1) return false;
   if (m.index_count < 36 || m.index_count > 600 || (m.index_count % 6) != 0)
     return false;
@@ -171,8 +175,24 @@ bool IsBottomRightUidDraw(const UidDrawCandidateMetrics& m) noexcept {
   if (m.min_x >= m.max_x || m.min_y >= m.max_y) return false;
   if (std::fabs(m.min_z) > 1.0f || std::fabs(m.max_z) > 1.0f) return false;
 
-  const float half_w = static_cast<float>(m.rt_width) * 0.5f;
-  const float half_h = static_cast<float>(m.rt_height) * 0.5f;
+  constexpr float kRefAspect = 16.0f / 9.0f;
+  const float scale = std::min(
+      static_cast<float>(m.rt_width) / 16.0f,
+      static_cast<float>(m.rt_height) / 9.0f);
+  const float ref_half_w = scale * 8.0f;
+  const float ref_half_h = scale * 4.5f;
+  const float vp_aspect = m.vp_width / m.vp_height;
+
+  float half_w = 0.0f;
+  float half_h = 0.0f;
+  if (vp_aspect >= kRefAspect) {
+    half_h = ref_half_h;
+    half_w = ref_half_h * vp_aspect;
+  } else {
+    half_w = ref_half_w;
+    half_h = ref_half_w / vp_aspect;
+  }
+
   const float min_nx = m.min_x / half_w;
   const float max_nx = m.max_x / half_w;
   const float min_ny = m.min_y / half_h;

@@ -38,6 +38,9 @@ bool OnBeginDevUidRenderPass(reshade::api::command_list* command_list,
     const reshade::api::render_pass_depth_stencil_desc* ds,
     reshade::api::render_pass_flags flags);
 bool OnEndDevUidRenderPass(reshade::api::command_list* command_list);
+void OnBindDevUidViewports(reshade::api::command_list* command_list,
+    std::uint32_t first, std::uint32_t count,
+    const reshade::api::viewport* viewports);
 void OnBindDevUidVertexBuffers(reshade::api::command_list* command_list,
     std::uint32_t first, std::uint32_t count,
     const reshade::api::resource* buffers, const std::uint64_t* offsets,

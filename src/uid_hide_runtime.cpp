@@ -151,6 +151,8 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
 
   out.rt_width = rt_desc.texture.width;
   out.rt_height = rt_desc.texture.height;
+  out.vp_width = b.vp0_width;
+  out.vp_height = b.vp0_height;
   out.index_count = index_count;
   out.min_x = bounds.min_x;
   out.max_x = bounds.max_x;
@@ -279,6 +281,15 @@ bool UidHideRuntime::OnEndRenderPass(command_list* cmd_list) {
   if (!state) return false;
   state->bindings.OnEndRenderPass(epoch);
   return false;
+}
+
+void UidHideRuntime::OnBindViewports(command_list* cmd_list,
+    std::uint32_t first, std::uint32_t count, const viewport* viewports) {
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list || count == 0 || !viewports || first != 0) return;
+  auto* state = cmd_list->get_private_data<UidHideCommandListState>();
+  if (!state) return;
+  state->bindings.OnBindViewport0(epoch, viewports[0].width, viewports[0].height);
 }
 
 void UidHideRuntime::OnBindVertexBuffers(command_list* cmd_list,

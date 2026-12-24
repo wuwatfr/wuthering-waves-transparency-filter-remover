@@ -55,6 +55,9 @@ class UidHideRuntime {
       const reshade::api::render_pass_depth_stencil_desc* ds,
       reshade::api::render_pass_flags flags);
   bool OnEndRenderPass(reshade::api::command_list* cmd_list);
+  void OnBindViewports(reshade::api::command_list* cmd_list,
+      std::uint32_t first, std::uint32_t count,
+      const reshade::api::viewport* viewports);
   void OnBindVertexBuffers(reshade::api::command_list* cmd_list,
       std::uint32_t first, std::uint32_t count,
       const reshade::api::resource* buffers, const std::uint64_t* offsets,

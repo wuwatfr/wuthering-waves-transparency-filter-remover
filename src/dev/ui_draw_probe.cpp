@@ -704,7 +704,9 @@ bool HandleProbeDraw(command_list* cmd_list, bool indexed, std::uint32_t count,
       entry.ib_size = state->ib_size;
       entry.ib_index_size = state->ib_index_size;
       entry.ib_heap = state->ib_heap;
-      if (matches_target_ps) {
+      if (matches_target_ps ||
+          (indexed && count <= 600 && !state->pso.depth_test &&
+           !state->pso.depth_write && state->pso.rt0_blend)) {
         TryReadUploadVertexBounds(
             *state, indexed, count, first, vertex_offset, entry);
       }
