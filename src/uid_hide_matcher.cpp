@@ -201,15 +201,50 @@ bool IsBottomRightUidDraw(const UidDrawCandidateMetrics& m) noexcept {
   const float width_nx = max_nx - min_nx;
   const float height_ny = max_ny - min_ny;
 
-  if (min_ny < -1.02f || min_ny > -0.94f) return false;
-  if (max_ny > -0.88f) return false;
-  if (height_ny < 0.012f || height_ny > 0.10f) return false;
+  if (min_ny >= -1.02f && min_ny <= -0.94f && max_ny <= -0.88f &&
+      height_ny >= 0.012f && height_ny <= 0.10f && min_nx >= 0.35f &&
+      max_nx >= 0.70f && max_nx <= 1.02f && width_nx >= 0.04f &&
+      width_nx <= 0.55f) {
+    return true;
+  }
 
-  if (min_nx < 0.35f) return false;
-  if (max_nx < 0.70f || max_nx > 1.02f) return false;
-  if (width_nx < 0.04f || width_nx > 0.55f) return false;
+  if (m.index_count < 120 || m.index_count > 360) return false;
 
-  return true;
+  const bool strict_right_single_line =
+      height_ny >= 0.020f && height_ny <= 0.065f && min_nx >= 0.45f &&
+      max_nx >= 0.85f && max_nx <= 1.02f && width_nx >= 0.08f &&
+      width_nx <= 0.48f;
+
+  if (vp_aspect < 2.25f && strict_right_single_line) {
+    const float cinema_min_ny = -(vp_aspect / 2.25f) - 0.02f;
+    const float cinema_max_ny = -(vp_aspect / 2.45f) + 0.02f;
+    if (min_ny >= cinema_min_ny && min_ny <= cinema_max_ny) return true;
+
+    if (vp_aspect < kRefAspect - 0.02f) {
+      const float ny_16_9 = -(vp_aspect / kRefAspect);
+      if (min_ny >= ny_16_9 - 0.03f && min_ny <= ny_16_9 + 0.03f) return true;
+    }
+  }
+
+  if (vp_aspect < 2.25f && m.min_x > half_w) {
+    constexpr float kCinemaAspect = 2560.0f / 1080.0f;
+    const float cinema_half_h = ref_half_h;
+    const float cinema_half_w = ref_half_h * kCinemaAspect;
+    const float min_nx_c = m.min_x / cinema_half_w;
+    const float max_nx_c = m.max_x / cinema_half_w;
+    const float min_ny_c = m.min_y / cinema_half_h;
+    const float max_ny_c = m.max_y / cinema_half_h;
+    const float width_nx_c = max_nx_c - min_nx_c;
+    const float height_ny_c = max_ny_c - min_ny_c;
+    if (min_ny_c >= -1.02f && min_ny_c <= -0.94f && max_ny_c <= -0.88f &&
+        height_ny_c >= 0.020f && height_ny_c <= 0.065f && min_nx_c >= 0.45f &&
+        max_nx_c >= 0.85f && max_nx_c <= 1.05f && width_nx_c >= 0.08f &&
+        width_nx_c <= 0.48f) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 }  // namespace wuwa_tfr

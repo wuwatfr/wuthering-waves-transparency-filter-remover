@@ -207,6 +207,26 @@ void MatchesBottomRightUidAcrossLanguagesAndResolutions() {
       3440, 1440, 2560.0f, 1440.0f, 156, 1,
       972.9f, 1208.9f, -720.0f, -690.0f, 0.0f, 0.0f};
   CHECK(wuwa_tfr::IsBottomRightUidDraw(m21x9_pillarbox_cutscene));
+
+  wuwa_tfr::UidDrawCandidateMetrics m1600_fake_cinema_bar{
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      972.9f, 1208.9f, -540.0f, -510.0f, 0.0f, 0.0f};
+  CHECK(wuwa_tfr::IsBottomRightUidDraw(m1600_fake_cinema_bar));
+
+  wuwa_tfr::UidDrawCandidateMetrics m1080_fake_cinema_bar{
+      1920, 1080, 1920.0f, 1080.0f, 192, 1,
+      688.0f, 906.0f, -405.0f, -382.5f, 0.0f, 0.0f};
+  CHECK(wuwa_tfr::IsBottomRightUidDraw(m1080_fake_cinema_bar));
+
+  wuwa_tfr::UidDrawCandidateMetrics m1600_fake_16_9_bar{
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      972.9f, 1208.9f, -720.0f, -690.0f, 0.0f, 0.0f};
+  CHECK(wuwa_tfr::IsBottomRightUidDraw(m1600_fake_16_9_bar));
+
+  wuwa_tfr::UidDrawCandidateMetrics m1600_fullscreen_vp_cinema_canvas{
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      1399.5f, 1635.5f, -720.0f, -690.0f, 0.0f, 0.0f};
+  CHECK(wuwa_tfr::IsBottomRightUidDraw(m1600_fullscreen_vp_cinema_canvas));
 }
 
 void RejectsOtherHudTextsAndInvalidMetrics() {
@@ -214,6 +234,21 @@ void RejectsOtherHudTextsAndInvalidMetrics() {
       2560, 1600, 2560.0f, 1080.0f, 72, 1,
       -77.0f, 79.0f, -408.0f, -353.0f, 0.0f, 0.0f};
   CHECK(!wuwa_tfr::IsBottomRightUidDraw(cutscene_subtitle));
+
+  wuwa_tfr::UidDrawCandidateMetrics short_skip_button_on_cinema_bar{
+      2560, 1600, 2560.0f, 1600.0f, 48, 1,
+      1100.0f, 1208.9f, -540.0f, -510.0f, 0.0f, 0.0f};
+  CHECK(!wuwa_tfr::IsBottomRightUidDraw(short_skip_button_on_cinema_bar));
+
+  wuwa_tfr::UidDrawCandidateMetrics mid_right_text_between_bands{
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      972.9f, 1208.9f, -630.0f, -600.0f, 0.0f, 0.0f};
+  CHECK(!wuwa_tfr::IsBottomRightUidDraw(mid_right_text_between_bands));
+
+  wuwa_tfr::UidDrawCandidateMetrics tall_panel_on_cinema_bar{
+      2560, 1600, 2560.0f, 1600.0f, 156, 1,
+      972.9f, 1208.9f, -540.0f, -440.0f, 0.0f, 0.0f};
+  CHECK(!wuwa_tfr::IsBottomRightUidDraw(tall_panel_on_cinema_bar));
 
   wuwa_tfr::UidDrawCandidateMetrics missing_viewport{
       2560, 1600, 0.0f, 0.0f, 156, 1,
