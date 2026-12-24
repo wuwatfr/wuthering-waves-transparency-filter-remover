@@ -33,6 +33,43 @@ std::string InstanceIdentityKey(const FadePrimitiveInstance& instance) {
   return key;
 }
 
+bool PairedPowerCurve(const std::string& ir, const std::vector<PreFadeFMinEvidence>& evidence) {
+  if (evidence.size() != 2) return false;
+  const auto& rgb = evidence[evidence[0].instance.rgb_power_curve ? 0 : 1];
+  const auto& clip = evidence[evidence[0].instance.rgb_power_curve ? 1 : 0];
+  auto gate = rgb.instance.gate_predicate;
+  ResolveGatePredicateCbvRegister(ir, gate);
+  if ((rgb.instance.consumer != FadePrimitiveConsumer::SvTargetRgb &&
+       rgb.instance.consumer != FadePrimitiveConsumer::SvTargetRgba) ||
+      clip.instance.consumer != FadePrimitiveConsumer::Discard ||
+      clip.instance.rgb_power_curve ||
+      rgb.instance.function_identity != clip.instance.function_identity ||
+      !gate.resolved || !gate.register_resolved || gate.cbuffer_space != 0 ||
+      gate.handle_value.empty() ||
+      !gate.legacy_form || !gate.row_resolved || !gate.component_resolved ||
+      gate.component > 3)
+    return false;
+  const auto at_gate_offset = [&](const PreFadeOperandSource& source, unsigned distance) {
+    return source.resolved && source.legacy_form && source.row_resolved &&
+        source.component_resolved && source.component < 4 &&
+        source.handle_value == gate.handle_value &&
+        std::uint64_t(source.row) * 16 + source.component * 4 + distance ==
+            std::uint64_t(gate.row) * 16 + gate.component * 4;
+  };
+  for (const auto& site : evidence) {
+    const auto& other = site.instance.gate_predicate;
+    if (!other.resolved || !other.range_id_resolved || other.range_id != gate.range_id ||
+        other.handle_value != gate.handle_value || !other.legacy_form ||
+        !other.row_resolved || !other.component_resolved ||
+        other.row != gate.row || other.component != gate.component)
+      return false;
+    if (!at_gate_offset(site.analysis.operand_one, 20) ||
+        !at_gate_offset(site.analysis.operand_two, 16))
+      return false;
+  }
+  return true;
+}
+
 struct PendingRewrite {
   std::string identity_key;
   std::size_t start = 0;
@@ -58,7 +95,8 @@ TargetDitherBypassResult PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
   std::unordered_set<std::string> identity_keys_seen;
 
   for (const FadePrimitiveInstance& instance : diagnostic.instances) {
-    if (!IsProductionConsumer(instance.consumer)) {
+    if (!IsProductionConsumer(instance.consumer) &&
+        !(instance.consumer == FadePrimitiveConsumer::SvTargetRgba && instance.rgb_power_curve)) {
       result.error = "verified primitive has an unsupported production consumer";
       return result;
     }
@@ -85,6 +123,13 @@ TargetDitherBypassResult PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
     rewrite.expected_text = analysis.operand_one.source_text;
     rewrite.analysis = std::move(analysis);
     rewrites.push_back(std::move(rewrite));
+  }
+
+  if (std::any_of(diagnostic.instances.begin(), diagnostic.instances.end(),
+          [](const auto& instance) { return instance.rgb_power_curve; }) &&
+      !PairedPowerCurve(original_llvm_ir, result.instance_evidence)) {
+    result.error = "verified primitive has an unsupported production consumer";
+    return result;
   }
 
   std::sort(rewrites.begin(), rewrites.end(),

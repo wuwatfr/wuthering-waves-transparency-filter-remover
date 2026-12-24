@@ -17,6 +17,7 @@ enum class FadePrimitiveConsumer : std::uint8_t {
   SvTargetRgb,
   DiscardAndSvTargetAlpha,
   OtherVisibilityOrOutput,
+  SvTargetRgba,
 };
 
 struct FadePrimitiveGatePredicateEvidence {
@@ -49,6 +50,7 @@ struct FadePrimitiveInstance {
   std::size_t phi_end = 0;
   std::string merge_value;
   FadePrimitiveGatePredicateEvidence gate_predicate;
+  bool rgb_power_curve = false;
 };
 
 struct FadePrimitiveDiagnostic {

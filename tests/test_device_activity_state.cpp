@@ -17,7 +17,8 @@ int main() {
   CHECK(wuwa_tfr::IsWuwaExecutable(
       LR"(C:\Program Files\Wuthering Waves\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe)"));
   CHECK(wuwa_tfr::IsWuwaExecutable(
-      LR"(D:\我的游戏\鸣潮\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe)"));
+      L"D:\\\u6211\u7684\u6E38\u620F\\\u9E23\u6F6E"
+      LR"(\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe)"));
   CHECK(wuwa_tfr::IsWuwaExecutable(
       LR"(D:\SomeGame\Client\Binaries\Win64\Client-Win64-Shipping.exe)"));
   CHECK(wuwa_tfr::IsWuwaExecutable(
