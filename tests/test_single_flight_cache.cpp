@@ -295,6 +295,13 @@ void ContextPoolDrainDestroysIdleContextsOutsideMutexAndSerializesDrains() {
   struct ReentrantContext {
     wuwa_tfr::PreparationContextPool<ReentrantContext>* pool = nullptr;
     std::atomic<bool>* reentered = nullptr;
+    ReentrantContext(wuwa_tfr::PreparationContextPool<ReentrantContext>* p,
+        std::atomic<bool>* r) noexcept
+        : pool(p), reentered(r) {}
+    ReentrantContext(const ReentrantContext&) = delete;
+    ReentrantContext& operator=(const ReentrantContext&) = delete;
+    ReentrantContext(ReentrantContext&&) = delete;
+    ReentrantContext& operator=(ReentrantContext&&) = delete;
     ~ReentrantContext() {
       if (reentered && !reentered->exchange(true, std::memory_order_acq_rel)) {
         auto lease = pool->Acquire();
@@ -305,12 +312,13 @@ void ContextPoolDrainDestroysIdleContextsOutsideMutexAndSerializesDrains() {
 
   std::atomic<bool> reentered{false};
   wuwa_tfr::PreparationContextPool<ReentrantContext> pool(2, [&] {
-    return std::make_unique<ReentrantContext>(ReentrantContext{&pool, &reentered});
+    return std::make_unique<ReentrantContext>(&pool, &reentered);
   });
   {
     auto first = pool.Acquire();
     CHECK(static_cast<bool>(first));
   }
+  CHECK(!reentered.load(std::memory_order_acquire));
   pool.Drain();
   CHECK(reentered.load(std::memory_order_acquire));
 
