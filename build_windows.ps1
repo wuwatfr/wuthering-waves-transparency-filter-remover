@@ -203,6 +203,7 @@ $testTargets = @(
     'single_flight_cache_tests',
     'memory_telemetry_tests',
     'uid_hide_matcher_tests',
+    'uid_hide_state_tests',
     'trace_submission_presence_tests',
     'complete_dxil_validation_tests'
 )

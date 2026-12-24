@@ -163,6 +163,10 @@ add_executable(uid_hide_matcher_tests
   src/uid_hide_matcher.cpp)
 target_include_directories(uid_hide_matcher_tests PRIVATE src)
 
+add_executable(uid_hide_state_tests
+  tests/test_uid_hide_state.cpp)
+target_include_directories(uid_hide_state_tests PRIVATE src)
+
 enable_testing()
 add_test(NAME pipeline_generation_state_tests COMMAND pipeline_generation_state_tests)
 add_test(NAME dxc_validation_policy_tests COMMAND dxc_validation_policy_tests)
@@ -186,6 +190,7 @@ add_test(NAME trace_submission_presence_tests COMMAND trace_submission_presence_
 add_test(NAME memory_telemetry_tests COMMAND memory_telemetry_tests
   "${CMAKE_SOURCE_DIR}/src/production/production_module.cpp" "${CMAKE_SOURCE_DIR}/WuwaTFR.ini")
 add_test(NAME uid_hide_matcher_tests COMMAND uid_hide_matcher_tests)
+add_test(NAME uid_hide_state_tests COMMAND uid_hide_state_tests)
 
 if(WIN32)
   set(RESHADE_INCLUDE_DIR "" CACHE PATH "Directory containing reshade.hpp")

@@ -21,27 +21,9 @@ struct __declspec(uuid("4a9d81c2-58b7-4e11-9c3a-2d7f5b8e1104"))
 UidHideCommandListState {
   DeviceIdentity device = 0;
   reshade::api::device* owner = nullptr;
-  bool candidate_pso_bound = false;
-  std::uint32_t rt_count = 0;
-  std::uint64_t rt0_view = 0;
-  std::uint64_t vb0_handle = 0;
-  std::uint64_t vb0_offset = 0;
-  std::uint32_t vb0_stride = 0;
-  std::uint64_t ib_handle = 0;
-  std::uint64_t ib_offset = 0;
-  std::uint32_t ib_index_size = 0;
+  UidHideBindingState bindings;
 
-  void ResetBindings() noexcept {
-    candidate_pso_bound = false;
-    rt_count = 0;
-    rt0_view = 0;
-    vb0_handle = 0;
-    vb0_offset = 0;
-    vb0_stride = 0;
-    ib_handle = 0;
-    ib_offset = 0;
-    ib_index_size = 0;
-  }
+  void ResetBindings() noexcept { bindings.Reset(); }
 };
 
 bool IsCandidateUiTextPipeline(std::uint32_t subobject_count,
@@ -100,14 +82,16 @@ bool IsCandidateUiTextPipeline(std::uint32_t subobject_count,
 bool ReadCandidateBounds(const UidHideCommandListState& state,
     std::uint32_t index_count, std::uint32_t first_index,
     std::int32_t vertex_offset, UidDrawCandidateMetrics& out) {
-  if (!state.owner || state.rt_count != 1 || state.rt0_view == 0) return false;
-  if (state.vb0_handle == 0 || state.vb0_stride < 12) return false;
-  if (state.ib_handle == 0 ||
-      (state.ib_index_size != 2 && state.ib_index_size != 4))
+  const auto& b = state.bindings;
+  if (!state.owner || !b.rt_known || b.rt_count != 1 || b.rt0_view == 0)
+    return false;
+  if (!b.vb0_known || b.vb0_handle == 0 || b.vb0_stride < 12) return false;
+  if (!b.ib_known || b.ib_handle == 0 ||
+      (b.ib_index_size != 2 && b.ib_index_size != 4))
     return false;
 
   const resource rt_res =
-      state.owner->get_resource_from_view(resource_view{state.rt0_view});
+      state.owner->get_resource_from_view(resource_view{b.rt0_view});
   if (rt_res.handle == 0) return false;
   const resource_desc rt_desc = state.owner->get_resource_desc(rt_res);
   if (rt_desc.type != resource_type::texture_2d &&
@@ -116,29 +100,29 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
   if (rt_desc.texture.width < 640 || rt_desc.texture.height < 360) return false;
 
   const resource_desc vb_desc =
-      state.owner->get_resource_desc(resource{state.vb0_handle});
+      state.owner->get_resource_desc(resource{b.vb0_handle});
   if (vb_desc.type != resource_type::buffer ||
       vb_desc.heap != memory_heap::upload)
     return false;
 
   const resource_desc ib_desc =
-      state.owner->get_resource_desc(resource{state.ib_handle});
+      state.owner->get_resource_desc(resource{b.ib_handle});
   if (ib_desc.type != resource_type::buffer ||
       ib_desc.heap != memory_heap::upload)
     return false;
 
   const std::uint64_t ib_start =
-      state.ib_offset +
-      static_cast<std::uint64_t>(first_index) * state.ib_index_size;
+      b.ib_offset +
+      static_cast<std::uint64_t>(first_index) * b.ib_index_size;
   const std::uint64_t ib_bytes =
-      static_cast<std::uint64_t>(index_count) * state.ib_index_size;
+      static_cast<std::uint64_t>(index_count) * b.ib_index_size;
   if (ib_start > ib_desc.buffer.size ||
       ib_bytes > ib_desc.buffer.size - ib_start)
     return false;
 
   void* ib_ptr = nullptr;
   if (!state.owner->map_buffer_region(
-          resource{state.ib_handle}, ib_start, ib_bytes,
+          resource{b.ib_handle}, ib_start, ib_bytes,
           map_access::read_only, &ib_ptr) ||
       !ib_ptr)
     return false;
@@ -151,7 +135,7 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
   const auto* ib_bytes_ptr = static_cast<const std::uint8_t*>(ib_ptr);
   for (std::uint32_t i = 0; i < index_count; ++i) {
     std::uint32_t raw = 0;
-    if (state.ib_index_size == 2) {
+    if (b.ib_index_size == 2) {
       std::uint16_t v16 = 0;
       std::memcpy(&v16, ib_bytes_ptr + static_cast<std::size_t>(i) * 2, 2);
       raw = v16;
@@ -170,21 +154,21 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
     if (v < min_v) min_v = v;
     if (v > max_v) max_v = v;
   }
-  state.owner->unmap_buffer_region(resource{state.ib_handle});
+  state.owner->unmap_buffer_region(resource{b.ib_handle});
   if (!valid_indices || verts.empty() || min_v > max_v) return false;
 
   const std::uint64_t vb_start =
-      state.vb0_offset +
-      static_cast<std::uint64_t>(min_v) * state.vb0_stride;
+      b.vb0_offset +
+      static_cast<std::uint64_t>(min_v) * b.vb0_stride;
   const std::uint64_t vb_span =
-      static_cast<std::uint64_t>(max_v - min_v + 1) * state.vb0_stride;
+      static_cast<std::uint64_t>(max_v - min_v + 1) * b.vb0_stride;
   if (vb_start > vb_desc.buffer.size ||
       vb_span > vb_desc.buffer.size - vb_start)
     return false;
 
   void* vb_ptr = nullptr;
   if (!state.owner->map_buffer_region(
-          resource{state.vb0_handle}, vb_start, vb_span,
+          resource{b.vb0_handle}, vb_start, vb_span,
           map_access::read_only, &vb_ptr) ||
       !vb_ptr)
     return false;
@@ -199,7 +183,7 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
   bool valid_verts = true;
   for (std::uint32_t v : verts) {
     const std::uint64_t rel =
-        static_cast<std::uint64_t>(v - min_v) * state.vb0_stride;
+        static_cast<std::uint64_t>(v - min_v) * b.vb0_stride;
     float pos[3]{};
     std::memcpy(pos, vb_bytes_ptr + rel, sizeof(pos));
     if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) ||
@@ -214,7 +198,7 @@ bool ReadCandidateBounds(const UidHideCommandListState& state,
     min_z = std::min(min_z, pos[2]);
     max_z = std::max(max_z, pos[2]);
   }
-  state.owner->unmap_buffer_region(resource{state.vb0_handle});
+  state.owner->unmap_buffer_region(resource{b.vb0_handle});
   if (!valid_verts) return false;
 
   out.rt_width = rt_desc.texture.width;
@@ -299,79 +283,82 @@ void UidHideRuntime::OnResetCommandList(command_list* cmd_list) {
 
 void UidHideRuntime::OnBindPipeline(command_list* cmd_list,
     pipeline_stage stages, pipeline application_pipeline) {
-  if (!enabled_.load(std::memory_order_relaxed) || !cmd_list) return;
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list) return;
   if ((stages & pipeline_stage::pixel_shader) != pipeline_stage::pixel_shader)
     return;
   auto* state = cmd_list->get_private_data<UidHideCommandListState>();
   if (!state) return;
-  if (candidate_pso_count_.load(std::memory_order_relaxed) == 0 ||
-      application_pipeline.handle == 0) {
-    state->candidate_pso_bound = false;
-    return;
+  bool is_candidate = false;
+  if (candidate_pso_count_.load(std::memory_order_relaxed) != 0 &&
+      application_pipeline.handle != 0) {
+    std::lock_guard lock(mutex_);
+    is_candidate = candidate_psos_.contains(
+        {state->device, application_pipeline.handle});
   }
-  std::lock_guard lock(mutex_);
-  state->candidate_pso_bound = candidate_psos_.contains(
-      {state->device, application_pipeline.handle});
+  state->bindings.OnBindPipeline(epoch, is_candidate);
 }
 
 void UidHideRuntime::OnBindRenderTargets(command_list* cmd_list,
     std::uint32_t count, const resource_view* rtvs, resource_view) {
-  if (!enabled_.load(std::memory_order_relaxed) || !cmd_list) return;
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list) return;
   auto* state = cmd_list->get_private_data<UidHideCommandListState>();
   if (!state) return;
-  state->rt_count = count;
-  state->rt0_view = (count != 0 && rtvs) ? rtvs[0].handle : 0;
+  state->bindings.OnBindRenderTargets(
+      epoch, count, (count != 0 && rtvs) ? rtvs[0].handle : 0);
 }
 
 bool UidHideRuntime::OnBeginRenderPass(command_list* cmd_list,
     std::uint32_t count, const render_pass_render_target_desc* rts,
     const render_pass_depth_stencil_desc*, render_pass_flags) {
-  if (!enabled_.load(std::memory_order_relaxed) || !cmd_list) return false;
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list) return false;
   auto* state = cmd_list->get_private_data<UidHideCommandListState>();
   if (!state) return false;
-  state->rt_count = count;
-  state->rt0_view = (count != 0 && rts) ? rts[0].view.handle : 0;
+  state->bindings.OnBindRenderTargets(
+      epoch, count, (count != 0 && rts) ? rts[0].view.handle : 0);
   return false;
 }
 
 bool UidHideRuntime::OnEndRenderPass(command_list* cmd_list) {
-  if (!enabled_.load(std::memory_order_relaxed) || !cmd_list) return false;
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list) return false;
   auto* state = cmd_list->get_private_data<UidHideCommandListState>();
   if (!state) return false;
-  state->rt_count = 0;
-  state->rt0_view = 0;
+  state->bindings.OnEndRenderPass(epoch);
   return false;
 }
 
 void UidHideRuntime::OnBindVertexBuffers(command_list* cmd_list,
     std::uint32_t first, std::uint32_t count, const resource* buffers,
     const std::uint64_t* offsets, const std::uint32_t* strides) {
-  if (!enabled_.load(std::memory_order_relaxed) || !cmd_list || count == 0 ||
-      !buffers || first != 0)
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list || count == 0 || first != 0)
     return;
   auto* state = cmd_list->get_private_data<UidHideCommandListState>();
   if (!state) return;
-  state->vb0_handle = buffers[0].handle;
-  state->vb0_offset = offsets ? offsets[0] : 0;
-  state->vb0_stride = strides ? strides[0] : 0;
+  state->bindings.OnBindVertexBuffer0(
+      epoch, buffers ? buffers[0].handle : 0, offsets ? offsets[0] : 0,
+      strides ? strides[0] : 0);
 }
 
 void UidHideRuntime::OnBindIndexBuffer(command_list* cmd_list, resource buffer,
     std::uint64_t offset, std::uint32_t index_size) {
-  if (!enabled_.load(std::memory_order_relaxed) || !cmd_list) return;
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list) return;
   auto* state = cmd_list->get_private_data<UidHideCommandListState>();
   if (!state) return;
-  state->ib_handle = buffer.handle;
-  state->ib_offset = offset;
-  state->ib_index_size = index_size;
+  state->bindings.OnBindIndexBuffer(epoch, buffer.handle, offset, index_size);
 }
 
 bool UidHideRuntime::OnDrawIndexed(command_list* cmd_list,
     std::uint32_t index_count, std::uint32_t instance_count,
     std::uint32_t first_index, std::int32_t vertex_offset, std::uint32_t) {
-  if (!enabled_.load(std::memory_order_relaxed) || !cmd_list) return false;
-  const auto* state = cmd_list->get_private_data<UidHideCommandListState>();
-  if (!state || !state->candidate_pso_bound) return false;
+  const std::uint64_t epoch = toggle_.active_epoch();
+  if (epoch == 0 || !cmd_list) return false;
+  auto* state = cmd_list->get_private_data<UidHideCommandListState>();
+  if (!state || !state->bindings.CanEvaluateDraw(epoch)) return false;
   if (instance_count != 1 || index_count < 36 || index_count > 600 ||
       (index_count % 6) != 0)
     return false;

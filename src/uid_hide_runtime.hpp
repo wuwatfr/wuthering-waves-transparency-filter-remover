@@ -12,6 +12,7 @@
 #include <unordered_set>
 
 #include "addon_shared.hpp"
+#include "uid_hide_state.hpp"
 
 namespace wuwa_tfr {
 
@@ -23,11 +24,11 @@ struct UidHideTelemetrySnapshot {
 class UidHideRuntime {
  public:
   bool enabled() const noexcept {
-    return enabled_.load(std::memory_order_acquire);
+    return toggle_.enabled();
   }
 
   void set_enabled(bool value) noexcept {
-    enabled_.store(value, std::memory_order_release);
+    toggle_.set_enabled(value);
   }
 
   UidHideTelemetrySnapshot telemetry_snapshot() const noexcept;
@@ -83,7 +84,7 @@ class UidHideRuntime {
     }
   };
 
-  std::atomic<bool> enabled_{false};
+  UidHideToggleEpoch toggle_;
   std::atomic<std::uint64_t> candidate_pso_count_{0};
   std::atomic<std::uint64_t> skipped_draws_total_{0};
   mutable std::mutex mutex_;
