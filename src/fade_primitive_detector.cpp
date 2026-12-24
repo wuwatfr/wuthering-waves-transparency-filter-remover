@@ -1091,7 +1091,8 @@ const Instruction* PowerChannel(const Function& function, const Instruction& log
 
 bool IndependentColorChannels(const Function& function,
     const std::array<const Instruction*, 3>& powers,
-    const std::array<const Instruction*, 3>& maxima) {
+    const std::array<const Instruction*, 3>& maxima,
+    bool require_maxima) {
   unsigned claimed = 0;
   for (const auto* power : powers) {
     std::unordered_set<const Instruction*> seen;
@@ -1103,7 +1104,8 @@ bool IndependentColorChannels(const Function& function,
       pending.pop_back();
       if (!seen.insert(current).second) continue;
       if (seen.size() > kConsumerTraversalLimit) return false;
-      if (std::find(maxima.begin(), maxima.end(), current) != maxima.end()) {
+      if (require_maxima &&
+          std::find(maxima.begin(), maxima.end(), current) != maxima.end()) {
         if (maximum) return false;
         maximum = current;
       }
@@ -1118,7 +1120,8 @@ bool IndependentColorChannels(const Function& function,
         pending.push_back(&function.instructions[index]);
     }
     StoreOutputCall store;
-    if (!maximum || !output || !ParseStoreOutputF32(output->code, store) ||
+    if ((require_maxima && !maximum) || !output ||
+        !ParseStoreOutputF32(output->code, store) ||
         store.column >= 3 || (claimed & (1u << store.column))) return false;
     claimed |= 1u << store.column;
   }
@@ -1244,10 +1247,12 @@ ConsumerAnalysis ClassifyConsumers(const Function& function, const Module& modul
     if (target_alpha) {
       if (unit_max_channels != 3 || alpha_signature != rgb_signature ||
           !IsCoverageAlpha(function, *alpha_output, visited) ||
-          !IndependentColorChannels(function, powers, maxima))
+          !IndependentColorChannels(function, powers, maxima, true))
         return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
       return {FadePrimitiveConsumer::SvTargetRgba, true, true};
     }
+    if (!IndependentColorChannels(function, powers, maxima, false))
+      return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
     return {FadePrimitiveConsumer::SvTargetRgb, true, true};
   }
   if (target_rgb && target_alpha) return {FadePrimitiveConsumer::OtherVisibilityOrOutput};

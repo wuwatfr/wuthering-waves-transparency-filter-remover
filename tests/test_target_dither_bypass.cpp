@@ -166,6 +166,34 @@ call void @dx.op.discard(i32 82, i1 %kill)
     reject("i8 2, float %exp2", "i8 1, float %exp2");
     reject("%exp2 =", "call void @escape(float %log2)\n%exp2 =");
     reject("!dx.resources", "!missing");
+    {
+      auto merged = paired;
+      replace(merged,
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %exp1)\n",
+          "%mix01 = fadd fast float %exp0, %exp1\n"
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %mix01)\n");
+      CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+          merged).success);
+    }
+    {
+      auto reused = paired;
+      replace(reused,
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %exp1)\n",
+          "%dead1 = fadd fast float %exp1, %exp0\n"
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %exp0)\n");
+      CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+          reused).success);
+    }
+    {
+      auto bypassed = paired;
+      replace(bypassed,
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 2, float %exp2)\n",
+          "%mix12 = fadd fast float %exp1, %exp2\n"
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 2, float %alpha)\n");
+      replace(bypassed, "i8 1, float %exp1", "i8 1, float %mix12");
+      CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+          bypassed).success);
+    }
     const std::string coverage = R"(%coverage = call float @dx.op.unary.f32(i32 7, float %alpha)
 %weight = fmul fast float %opacity, %coverage
 %opacityOut = phi float [ 1.000000e+00, %a ], [ %weight, %b ], [ %weight, %c ]
