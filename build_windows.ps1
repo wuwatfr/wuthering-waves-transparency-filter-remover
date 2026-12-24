@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 WuwaTFR contributors
 
+param(
+    [string]$ShaderGame,
+    [string]$PythonExe = 'python.exe'
+)
+
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -85,11 +90,13 @@ if (-not $cmake) {
 }
 
 New-Item -ItemType Directory -Force -Path $deps | Out-Null
-Remove-OutputTree $dist (
-    'A WuwaTFR add-on from this folder is still loaded by another process.' +
-    [Environment]::NewLine +
-    'Close Wuthering Waves (or whatever has it loaded) and run this again.')
-New-Item -ItemType Directory -Force -Path $dist, $distRelease, $distDev | Out-Null
+if (!$ShaderGame) {
+    Remove-OutputTree $dist (
+        'A WuwaTFR add-on from this folder is still loaded by another process.' +
+        [Environment]::NewLine +
+        'Close Wuthering Waves (or whatever has it loaded) and run this again.')
+    New-Item -ItemType Directory -Force -Path $dist, $distRelease, $distDev | Out-Null
+}
 
 # Pin all build-time dependencies, including the ReShade add-on API headers.
 $reshadeRevision = 'aae2b7ecc18096ccddca2c073b50727541220292'
@@ -124,12 +131,14 @@ Write-Host "ReShade include: $reshadeInclude"
 Write-Host "DXC include:     $dxcInclude"
 Write-Host "ImGui include:   $imguiInclude"
 
-Remove-OutputTree $build (
-    'Something still holds a file inside the build folder.' +
-    [Environment]::NewLine +
-    'Close Visual Studio or VS Code if either has this project open, and' +
-    [Environment]::NewLine +
-    'stop any running test executable, then run this again.')
+if (!$ShaderGame) {
+    Remove-OutputTree $build (
+        'Something still holds a file inside the build folder.' +
+        [Environment]::NewLine +
+        'Close Visual Studio or VS Code if either has this project open, and' +
+        [Environment]::NewLine +
+        'stop any running test executable, then run this again.')
+}
 
 # Match the CMake Visual Studio generator to the installed Build Tools.
 $generator = $null
@@ -158,6 +167,20 @@ Write-Host "Configuring x64 Release build with: $generator"
     "-DIMGUI_INCLUDE_DIR=$imguiInclude"
 if ($LASTEXITCODE -ne 0) {
     Fail 'CMake configuration failed. Make sure the installed Visual Studio Build Tools include Desktop development with C++.'
+}
+
+if ($ShaderGame) {
+    & $cmake.Source --build $build --config Release
+    if ($LASTEXITCODE) { Fail 'Release build failed.' }
+    & $cmake.Source --build $build --config Release --target shader_review pre_fade_fmin_audit
+    if ($LASTEXITCODE) { Fail 'Shader review build failed.' }
+    $ctest = Join-Path (Split-Path -Parent $cmake.Source) 'ctest.exe'
+    & $ctest --test-dir $build -C Release --output-on-failure --no-tests=error
+    if ($LASTEXITCODE) { Fail 'Release tests failed.' }
+    & $PythonExe -B (Join-Path $root 'tests/test_shader_scan.py')
+    if ($LASTEXITCODE) { Fail 'Scanner tests failed.' }
+    & $PythonExe (Join-Path $root 'tools/shader_scan.py') $ShaderGame
+    exit $LASTEXITCODE
 }
 
 $testTargets = @(

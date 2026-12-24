@@ -113,6 +113,87 @@ call void @dx.op.discard(i32 82, i1 %kill)
   CHECK(all_instances.verified_instance_count == 2);
   CHECK(all_instances.qualifying_instance_count == 2);
   CHECK(all_instances.patched_instance_count == 2);
+  {
+    auto replace = [](std::string& text, std::string_view from, std::string_view to) {
+      const auto pos = text.find(from);
+      CHECK(pos != std::string::npos);
+      text.replace(pos, from.size(), to);
+    };
+    std::string paired = all_instances_ir;
+    replace(paired, "entry:\n", R"(entry:
+%cb = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 4, i32 4, i1 false)
+%power = fadd fast float 1.000000e+00, 1.000000e+00
+)");
+    replace(paired, "%cb, i32 7)", "%cb, i32 56)");
+    replace(paired, "%cb, i32 8)", "%cb, i32 56)");
+    replace(paired, "%cb0, 1", "%cb0, 2");
+    replace(paired, "%cb1, 1", "%cb1, 2");
+    replace(paired, "%cb2, i32 40)", "%cb, i32 55)");
+    replace(paired, "%cb3, i32 55)", "%cb, i32 55)");
+    replace(paired, "%pf0, 2", "%pf0, 1");
+    replace(paired, "%pf0, 3", "%pf0, 2");
+    std::string rgb;
+    for (int c = 0; c < 3; ++c) {
+      const auto n = std::to_string(c);
+      rgb += "%base" + n + " = fmul fast float %alpha, %color" + n + "\n";
+      rgb += "%log" + n + " = call float @dx.op.unary.f32(i32 23, float %base" + n + ")\n";
+      rgb += "%mul" + n + " = fmul fast float %log" + n + ", %power\n";
+      rgb += "%exp" + n + " = call float @dx.op.unary.f32(i32 21, float %mul" + n + ")\n";
+      rgb += "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 " +
+          n + ", float %exp" + n + ")\n";
+    }
+    replace(paired, "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 3, float %alpha)", rgb);
+    paired += R"(!dx.resources = !{!10}
+!10 = !{null, null, !11, null}
+!11 = !{!12}
+!12 = !{i32 4, %Material* undef, !"", i32 0, i32 4, i32 1, i32 1024, null}
+)";
+    const auto result = wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(paired);
+    CHECK(result.success && result.patched_instance_count == 2);
+    CHECK(result.llvm_ir.find(rgb) != std::string::npos);
+    auto reject = [&](std::string_view from, std::string_view to) {
+      auto bad = paired;
+      replace(bad, from, to);
+      const auto rejected = wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(bad);
+      CHECK(!rejected.success && rejected.llvm_ir.empty());
+    };
+    reject("i32 23, float %base1", "i32 24, float %base1");
+    reject("i32 21, float %mul2)", "i32 21, float %mul2) trailing");
+    reject("%log2, %power", "%log2, %other");
+    reject("%cb, i32 56)", "%cb, i32 57)");
+    reject("%cb, i32 55)", "%cb, i32 54)");
+    reject("%cb, i32 55)", "%other, i32 55)");
+    reject("i8 2, float %exp2", "i8 1, float %exp2");
+    reject("%exp2 =", "call void @escape(float %log2)\n%exp2 =");
+    reject("!dx.resources", "!missing");
+    const std::string coverage = R"(%coverage = call float @dx.op.unary.f32(i32 7, float %alpha)
+%weight = fmul fast float %opacity, %coverage
+%opacityOut = phi float [ 1.000000e+00, %a ], [ %weight, %b ], [ %weight, %c ]
+call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 3, float %opacityOut)
+)";
+    auto channels = rgb;
+    for (int c = 0; c < 3; ++c) {
+      const auto n = std::to_string(c);
+      replace(channels, "i8 " + n + ", float %exp" + n, "i8 " + n + ", float %max" + n);
+      const auto at = channels.find("call void", channels.find("%exp" + n + " ="));
+      channels.insert(at, "%max" + n + " = call float @dx.op.binary.f32(i32 35, float 1.000000e+00, float %exp" + n + ")\n");
+    }
+    replace(paired, rgb, channels + coverage);
+    const auto rgba = wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(paired);
+    CHECK(rgba.success && rgba.patched_instance_count == 2);
+    CHECK(rgba.llvm_ir.find(channels + coverage) != std::string::npos);
+    reject("1.000000e+00, float %exp1", "0.000000e+00, float %exp1");
+    reject("float %exp1)", "float %exp0)");
+    reject("i8 1, float %max1", "i8 1, float %max0");
+    reject("%weight, %c", "%other, %c");
+    reject("%weight, %c", "%weight, %b");
+    reject("i32 7, float %alpha)", "i32 7, float %unrelated)");
+    reject("%opacity, %coverage", "%alpha, %coverage");
+    reject("i8 3, float %opacityOut", "i8 3, float %alpha");
+    reject("i32 0, i32 0, i8 3, float %opacityOut", "i32 1, i32 0, i8 3, float %opacityOut");
+    reject("%cb, i32 56)", "%cb, i32 57)");
+    reject("%log2, %power", "%log2, %other");
+  }
   // Only operand 1 of each qualifying FMin changes.
   CHECK(all_instances.llvm_ir.find(
       "call float @dx.op.binary.f32(i32 36, float 1.000000e+00, float %opB0)") !=

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v1.2.0 - 2026-12-24
+
+### Fixed
+
+- Fix the camera-proximity Transparency Filter remaining visible on some
+  character materials and accessories in Wuthering Waves 4.0 on DirectX 12.
+- Recognize paired color and clipping paths while preserving the material's
+  original color, alpha and animation calculations.
+
+### Added
+
+- Add an offline tool to check DX12 shaders in a local game installation
+  using the same patch and validation logic as the add-on.
+
 ## v1.1.0 - 2026-08-25
 
 ### Changed

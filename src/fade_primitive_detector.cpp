@@ -637,7 +637,11 @@ bool IsCoverageExpression(const Function& function, std::string_view enabled_val
       SliceHasInstructionOpcode(function, coverage_slice, "fadd");
 }
 
-struct ConsumerAnalysis { FadePrimitiveConsumer consumer; bool complete = true; };
+struct ConsumerAnalysis {
+  FadePrimitiveConsumer consumer;
+  bool complete = true;
+  bool rgb_power_curve = false;
+};
 
 struct StoreOutputCall {
   std::uint32_t signature = 0;
@@ -1057,12 +1061,104 @@ bool IsRecognizedPureSsaPropagation(const Instruction& instruction) {
   return IsRecognizedPureDxOpCall(instruction.rhs);
 }
 
+const Instruction* SoleUser(const Function& function, const Instruction& input) {
+  const auto users = function.users.find(input.lhs);
+  if (users == function.users.end() || users->second.size() != 1) return nullptr;
+  return &function.instructions[users->second.front()];
+}
+
+const Instruction* PowerChannel(const Function& function, const Instruction& log,
+    std::string& exponent) {
+  std::uint32_t opcode = 0;
+  if (!ParseDxOpUnaryF32(log.rhs, opcode) || opcode != 23) return nullptr;
+  const auto* product = SoleUser(function, log);
+  if (!product) return nullptr;
+  const auto factors = SsaValues(product->rhs);
+  if (factors.size() != 2 || factors[0] != log.lhs || factors[1] == log.lhs ||
+      product->rhs != "fmul fast float " + log.lhs + ", " + std::string(factors[1]))
+    return nullptr;
+  const auto* exp = SoleUser(function, *product);
+  if (!exp || exp->lhs.empty() || !ParseDxOpUnaryF32(exp->rhs, opcode) ||
+      opcode != 21 || !function.users.contains(exp->lhs)) return nullptr;
+  if (!exponent.empty() && exponent != factors[1]) return nullptr;
+  exponent = factors[1];
+  return exp;
+}
+
+bool IndependentColorChannels(const Function& function,
+    const std::array<const Instruction*, 3>& powers,
+    const std::array<const Instruction*, 3>& maxima) {
+  unsigned claimed = 0;
+  for (const auto* power : powers) {
+    std::unordered_set<const Instruction*> seen;
+    std::vector<const Instruction*> pending{power};
+    const Instruction* maximum = nullptr;
+    const Instruction* output = nullptr;
+    while (!pending.empty()) {
+      const auto* current = pending.back();
+      pending.pop_back();
+      if (!seen.insert(current).second) continue;
+      if (seen.size() > kConsumerTraversalLimit) return false;
+      if (std::find(maxima.begin(), maxima.end(), current) != maxima.end()) {
+        if (maximum) return false;
+        maximum = current;
+      }
+      if (current->lhs.empty()) {
+        if (output) return false;
+        output = current;
+        continue;
+      }
+      const auto users = function.users.find(current->lhs);
+      if (users == function.users.end()) return false;
+      for (const auto index : users->second)
+        pending.push_back(&function.instructions[index]);
+    }
+    StoreOutputCall store;
+    if (!maximum || !output || !ParseStoreOutputF32(output->code, store) ||
+        store.column >= 3 || (claimed & (1u << store.column))) return false;
+    claimed |= 1u << store.column;
+  }
+  return claimed == 7;
+}
+
+bool IsCoverageAlpha(const Function& function, const Instruction& output,
+    const std::unordered_set<std::string>& visited) {
+  StoreOutputCall store;
+  if (!ParseStoreOutputF32(output.code, store)) return false;
+  const auto* phi = Definition(function, store.value);
+  if (!phi || SoleUser(function, *phi) != &output) return false;
+  const auto arms = SsaValues(phi->rhs);
+  if (arms.size() != 5 || arms[1] != arms[3] || arms[0] == arms[2] ||
+      arms[0] == arms[4] || arms[2] == arms[4]) return false;
+  const std::string weight(arms[1]);
+  if (phi->rhs != "phi float [ 1.000000e+00, " + std::string(arms[0]) +
+      " ], [ " + weight + ", " + std::string(arms[2]) + " ], [ " + weight +
+      ", " + std::string(arms[4]) + " ]") return false;
+  const auto* product = Definition(function, weight);
+  if (!product || SoleUser(function, *product) != phi) return false;
+  const auto factors = SsaValues(product->rhs);
+  if (factors.size() != 2 || visited.contains(std::string(factors[0])) ||
+      product->rhs != "fmul fast float " + std::string(factors[0]) + ", " +
+          std::string(factors[1])) return false;
+  const auto* coverage = Definition(function, factors[1]);
+  std::uint32_t opcode = 0;
+  return coverage && visited.contains(coverage->lhs) &&
+      SoleUser(function, *coverage) == product &&
+      ParseDxOpUnaryF32(coverage->rhs, opcode) && opcode == 7;
+}
+
 ConsumerAnalysis ClassifyConsumers(const Function& function, const Module& module,
     std::string_view root) {
   bool discard = false, target_alpha = false, other_output = false;
   bool has_rgb_signature = false;
   std::uint32_t rgb_signature = 0;
   unsigned rgb_columns = 0;
+  std::string exponent;
+  unsigned power_channels = 0;
+  unsigned unit_max_channels = 0;
+  std::array<const Instruction*, 3> powers{}, maxima{};
+  const Instruction* alpha_output = nullptr;
+  std::uint32_t alpha_signature = 0;
   std::unordered_set<std::size_t> classified_outputs;
   std::unordered_set<std::string> visited;
   std::vector<std::string> pending{std::string(root)};
@@ -1092,6 +1188,8 @@ ConsumerAnalysis ClassifyConsumers(const Function& function, const Module& modul
         } else if (output.column == 3) {
           if (target_alpha) other_output = true;
           target_alpha = true;
+          alpha_output = &user;
+          alpha_signature = output.signature;
         } else if (output.column < 3) {
           if ((has_rgb_signature && output.signature != rgb_signature) ||
               (rgb_columns & (1u << output.column)) != 0) {
@@ -1110,6 +1208,21 @@ ConsumerAnalysis ClassifyConsumers(const Function& function, const Module& modul
         pending.push_back(user.lhs);
         continue;
       }
+      if (!user.lhs.empty() && user.rhs ==
+          "call float @dx.op.binary.f32(i32 35, float 1.000000e+00, float " + value + ")") {
+        if (unit_max_channels >= maxima.size())
+          return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
+        maxima[unit_max_channels++] = &user;
+        pending.push_back(user.lhs);
+        continue;
+      }
+      if (const auto* exp = PowerChannel(function, user, exponent)) {
+        if (power_channels >= powers.size())
+          return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
+        powers[power_channels++] = exp;
+        pending.push_back(exp->lhs);
+        continue;
+      }
       other_output = true;
     }
     if (visited.size() >= kConsumerTraversalLimit && !pending.empty())
@@ -1117,8 +1230,23 @@ ConsumerAnalysis ClassifyConsumers(const Function& function, const Module& modul
   }
   const bool target_rgb = has_rgb_signature && rgb_columns == 0x7u;
   if (has_rgb_signature && !target_rgb) other_output = true;
-  if (other_output || (target_rgb && (discard || target_alpha)))
+  if (unit_max_channels && (!target_alpha || unit_max_channels != 3 || !power_channels))
     return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
+  if (other_output || (target_rgb && discard))
+    return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
+  if (power_channels != 0) {
+    if (!target_rgb || power_channels != 3 || visited.contains(exponent))
+      return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
+    if (target_alpha) {
+      if (unit_max_channels != 3 || alpha_signature != rgb_signature ||
+          !IsCoverageAlpha(function, *alpha_output, visited) ||
+          !IndependentColorChannels(function, powers, maxima))
+        return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
+      return {FadePrimitiveConsumer::SvTargetRgba, true, true};
+    }
+    return {FadePrimitiveConsumer::SvTargetRgb, true, true};
+  }
+  if (target_rgb && target_alpha) return {FadePrimitiveConsumer::OtherVisibilityOrOutput};
   if (target_rgb) return {FadePrimitiveConsumer::SvTargetRgb};
   if (discard && target_alpha) return {FadePrimitiveConsumer::DiscardAndSvTargetAlpha};
   if (discard) return {FadePrimitiveConsumer::Discard};
@@ -1166,6 +1294,7 @@ FadePrimitiveDiagnostic AnalyzeFadePrimitiveV1(const std::string& llvm_ir) {
         FadePrimitiveInstance instance{
             consumers.consumer, function.identity, phi.start, phi.end, phi.lhs};
         instance.gate_predicate = gate.evidence;
+        instance.rgb_power_curve = consumers.rgb_power_curve;
         diagnostic.instances.push_back(std::move(instance));
       }
     }
@@ -1178,6 +1307,7 @@ const char* FadePrimitiveConsumerName(FadePrimitiveConsumer consumer) noexcept {
     case FadePrimitiveConsumer::Unknown: return "unknown";
     case FadePrimitiveConsumer::Discard: return "discard";
     case FadePrimitiveConsumer::SvTargetAlpha: return "sv_target_alpha";
+    case FadePrimitiveConsumer::SvTargetRgba: return "sv_target_rgba";
     case FadePrimitiveConsumer::SvTargetRgb: return "sv_target_rgb";
     case FadePrimitiveConsumer::DiscardAndSvTargetAlpha: return "discard_and_sv_target_alpha";
     case FadePrimitiveConsumer::OtherVisibilityOrOutput: return "other_visibility_or_output";

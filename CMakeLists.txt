@@ -255,6 +255,18 @@ if(WIN32)
     add_wuwa_addon(WuwaTFRDev WuwaTFRDev 1)
 
     if(DXC_RUNTIME_DIR)
+      add_library(shader_review SHARED EXCLUDE_FROM_ALL
+        tools/shader_review.cpp
+        src/pixel_shader_identity.cpp
+        src/dxc_bridge.cpp
+        src/fade_primitive_detector.cpp
+        src/pre_fade_fmin_analysis.cpp
+        src/target_dither_bypass.cpp
+        src/dxil_ir_lexer.cpp)
+      target_include_directories(shader_review PRIVATE src "${DXC_INCLUDE_DIR}" "${RESHADE_INCLUDE_DIR}")
+      target_compile_definitions(shader_review PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+      add_dependencies(shader_review complete_dxil_validation_tests)
+
       add_executable(complete_dxil_validation_tests
         tests/test_complete_dxil_validation.cpp
         src/dxc_bridge.cpp
