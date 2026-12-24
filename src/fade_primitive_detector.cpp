@@ -425,6 +425,7 @@ FadePrimitiveGatePredicateEvidence ResolveGatePredicateEvidence(
 
 struct GateVerification {
   bool gate_proven = false;
+  bool incomplete = false;
   FadePrimitiveGatePredicateEvidence evidence;
 };
 
@@ -439,7 +440,10 @@ GateVerification VerifyCbufferControlledGate(
         successors[0] != enabled_predecessor && successors[1] != enabled_predecessor)
       continue;
     const Slice gate_slice = BackwardSlice(function, condition);
-    if (!gate_slice.complete) return result;
+    if (!gate_slice.complete) {
+      result.incomplete = true;
+      return result;
+    }
     bool found_load = false;
     for (const std::string& value : gate_slice.values) {
       const Instruction* definition = Definition(function, value);
@@ -1288,9 +1292,16 @@ FadePrimitiveDiagnostic AnalyzeFadePrimitiveV1(const std::string& llvm_ir) {
           continue;
         const GateVerification gate =
             VerifyCbufferControlledGate(function, enabled->predecessor);
+        if (gate.incomplete) {
+          diagnostic.incomplete = true;
+          continue;
+        }
         if (!gate.gate_proven) continue;
         const ConsumerAnalysis consumers = ClassifyConsumers(function, module, phi.lhs);
-        if (!consumers.complete) continue;
+        if (!consumers.complete) {
+          diagnostic.incomplete = true;
+          continue;
+        }
         FadePrimitiveInstance instance{
             consumers.consumer, function.identity, phi.start, phi.end, phi.lhs};
         instance.gate_predicate = gate.evidence;

@@ -83,6 +83,10 @@ struct PendingRewrite {
 TargetDitherBypassResult PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
     const std::string& original_llvm_ir, const FadePrimitiveDiagnostic& diagnostic) {
   TargetDitherBypassResult result;
+  if (diagnostic.incomplete) {
+    result.error = "fade primitive analysis was incomplete";
+    return result;
+  }
   if (diagnostic.instances.empty()) {
     result.error = "no verified transparency-filter primitive instance";
     return result;
@@ -158,7 +162,8 @@ TargetDitherBypassResult PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
 
   const FadePrimitiveDiagnostic post_patch_diagnostic =
       AnalyzeFadePrimitiveV1(patched_llvm_ir);
-  if (post_patch_diagnostic.instances.size() != diagnostic.instances.size()) {
+  if (post_patch_diagnostic.incomplete ||
+      post_patch_diagnostic.instances.size() != diagnostic.instances.size()) {
     result.error = "post-patch verification: downstream Fade Primitive structure changed";
     return result;
   }

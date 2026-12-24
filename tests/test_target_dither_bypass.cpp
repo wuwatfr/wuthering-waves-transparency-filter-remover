@@ -649,5 +649,37 @@ entry:
     CHECK(result.error.find("incomplete") != std::string::npos);
   }
 
+  for (const bool incomplete_first : {false, true}) {
+    std::string mixed = all_instances_ir;
+    std::string chain;
+    const std::string root = incomplete_first ? "%d0" : "%d1";
+    for (int index = 0; index < 4096; ++index) {
+      const std::string value = "%limit_c" + std::to_string(index);
+      const std::string input = index == 0 ? root :
+          "%limit_c" + std::to_string(index - 1);
+      chain += value + " = fadd fast float " + input + ", 0.000000e+00\n";
+    }
+    const std::string target = incomplete_first
+        ? "%d0_sat = call float @dx.op.unary.f32(i32 7, float %d0)  ; Saturate(value)"
+        : "%d1_clamped = call float @dx.op.binary.f32(i32 36, float %d1, float 1.000000e+00)  ; FMin(a,b)";
+    const std::string replacement = incomplete_first
+        ? chain + "%d0_sat = call float @dx.op.unary.f32(i32 7, float %limit_c4095)  ; Saturate(value)"
+        : chain + "%d1_clamped = call float @dx.op.binary.f32(i32 36, float %limit_c4095, float 1.000000e+00)  ; FMin(a,b)";
+    const std::size_t at = mixed.find(target);
+    CHECK(at != std::string::npos);
+    mixed.replace(at, target.size(), replacement);
+
+    const auto diagnostic = wuwa_tfr::AnalyzeFadePrimitiveV1(mixed);
+    CHECK(diagnostic.incomplete);
+    CHECK(diagnostic.instances.size() == 1);
+    const auto result =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+            mixed, diagnostic);
+    CHECK(!result.success);
+    CHECK(result.patched_instance_count == 0);
+    CHECK(result.llvm_ir.empty());
+    CHECK(result.error.find("incomplete") != std::string::npos);
+  }
+
   return 0;
 }

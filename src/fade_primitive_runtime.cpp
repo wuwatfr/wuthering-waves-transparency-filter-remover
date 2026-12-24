@@ -103,9 +103,11 @@ struct FadePrimitiveRuntime::Impl {
           state.failure = inspected->error;
         } else {
           diagnostic = AnalyzeFadePrimitiveV1(inspected->original_ir);
-          analysis_reached_verdict = true;
+          analysis_reached_verdict = !diagnostic.incomplete;
           state.matches = !diagnostic.instances.empty();
-          if (!state.matches) {
+          if (diagnostic.incomplete) {
+            state.failure = "fade primitive analysis was incomplete";
+          } else if (!state.matches) {
             state.failure = "no fully verified transparency-filter primitive";
           } else {
             matched_shaders.fetch_add(1, std::memory_order_relaxed);
