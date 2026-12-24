@@ -201,13 +201,17 @@ void FadePrimitiveRuntime::OnInitDevice(device* owner) {
 
 void FadePrimitiveRuntime::OnDestroyDevice(device* owner) {
   if (!owner || owner->get_api() != device_api::d3d12) return;
-  auto teardown = impl_->activity.Deactivate(DeviceKey(owner));
-  if (!teardown) return;
-  impl_->replacements.OnDestroyOwner(DeviceKey(owner), [owner](pipeline replacement) {
-    ScopedFlag internal(g_internal_destroy);
-    owner->destroy_pipeline(replacement);
-  });
-  if (impl_->device_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+  bool should_drain = false;
+  {
+    auto teardown = impl_->activity.Deactivate(DeviceKey(owner));
+    if (!teardown) return;
+    impl_->replacements.OnDestroyOwner(DeviceKey(owner), [owner](pipeline replacement) {
+      ScopedFlag internal(g_internal_destroy);
+      owner->destroy_pipeline(replacement);
+    });
+    should_drain = impl_->device_count.fetch_sub(1, std::memory_order_acq_rel) == 1;
+  }
+  if (should_drain) {
     impl_->dxc_pool.Drain();
   }
 }

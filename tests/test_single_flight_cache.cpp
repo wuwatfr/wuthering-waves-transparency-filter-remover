@@ -291,6 +291,46 @@ void ContextPoolDrainWaitsForActiveLease() {
   CHECK(created.load(std::memory_order_relaxed) >= 2);
 }
 
+void ContextPoolDrainDestroysIdleContextsOutsideMutexAndSerializesDrains() {
+  struct ReentrantContext {
+    wuwa_tfr::PreparationContextPool<ReentrantContext>* pool = nullptr;
+    std::atomic<bool>* reentered = nullptr;
+    ~ReentrantContext() {
+      if (reentered && !reentered->exchange(true, std::memory_order_acq_rel)) {
+        auto lease = pool->Acquire();
+        CHECK(static_cast<bool>(lease));
+      }
+    }
+  };
+
+  std::atomic<bool> reentered{false};
+  wuwa_tfr::PreparationContextPool<ReentrantContext> pool(2, [&] {
+    return std::make_unique<ReentrantContext>(ReentrantContext{&pool, &reentered});
+  });
+  {
+    auto first = pool.Acquire();
+    CHECK(static_cast<bool>(first));
+  }
+  pool.Drain();
+  CHECK(reentered.load(std::memory_order_acquire));
+
+  Gate lease_active;
+  std::thread holder([&] {
+    auto lease = pool.Acquire();
+    CHECK(static_cast<bool>(lease));
+    lease_active.ArriveAndWait();
+  });
+  lease_active.WaitFor(1);
+  std::thread drain_a([&] { pool.Drain(); });
+  std::thread drain_b([&] { pool.Drain(); });
+  lease_active.Open();
+  holder.join();
+  drain_a.join();
+  drain_b.join();
+  auto after = pool.Acquire();
+  CHECK(static_cast<bool>(after));
+}
+
 } // namespace
 
 int main() {
@@ -300,5 +340,6 @@ int main() {
   MixedTrafficHasOnePublicationPerKey();
   CacheSnapshotTracksExactRetainedPayload();
   ContextPoolDrainWaitsForActiveLease();
+  ContextPoolDrainDestroysIdleContextsOutsideMutexAndSerializesDrains();
   return 0;
 }

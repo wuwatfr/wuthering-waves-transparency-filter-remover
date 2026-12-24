@@ -94,13 +94,18 @@ class PreparationContextPool {
   }
 
   void Drain() {
-    std::unique_lock lock(mutex_);
-    draining_ = true;
-    available_.wait(lock, [&] { return leases_ == 0; });
-    idle_.clear();
-    contexts_ = 0;
-    draining_ = false;
-    lock.unlock();
+    std::vector<std::unique_ptr<Context>> to_destroy;
+    to_destroy.reserve(capacity_);
+    {
+      std::unique_lock lock(mutex_);
+      available_.wait(lock, [&] { return !draining_; });
+      draining_ = true;
+      available_.wait(lock, [&] { return leases_ == 0; });
+      for (auto& entry : idle_) to_destroy.push_back(std::move(entry));
+      idle_.clear();
+      contexts_ = 0;
+      draining_ = false;
+    }
     available_.notify_all();
   }
 
