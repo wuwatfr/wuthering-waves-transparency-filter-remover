@@ -188,6 +188,10 @@ pipeline states are retained. The runtime toggle selects the original or
 replacement state, and newly created matching pipeline states are handled
 dynamically.
 
+## Contributing
+
+Please [sign every commit](CONTRIBUTING.md#commit-signatures) before opening a pull request.
+
 ## License
 
 WuwaTFR is licensed under **GNU General Public License version 3 only**
