@@ -8,6 +8,7 @@
 #include "dxc_bridge.hpp"
 #include "fade_primitive_detector.hpp"
 #include "fade_primitive_runtime_observer.hpp"
+#include "internal_pipeline_event.hpp"
 #include "pipeline_replacement_coordinator.hpp"
 #include "pixel_shader_identity.hpp"
 #include "preparation_context_pool.hpp"
@@ -34,24 +35,8 @@ DeviceId DeviceKey(device* value) noexcept {
   return reinterpret_cast<DeviceId>(value);
 }
 
-class ScopedFlag {
- public:
-  explicit ScopedFlag(bool& value) : value_(value), previous_(value) { value_ = true; }
-  ~ScopedFlag() { value_ = previous_; }
- private:
-  bool& value_;
-  bool previous_;
-};
-
-thread_local bool g_internal_create = false;
-thread_local bool g_internal_bind = false;
-thread_local bool g_internal_destroy = false;
-
 struct PreparedShader {
-  bool matches = false;
-  bool attempted = false;
   std::shared_ptr<const std::vector<std::uint8_t>> bytecode;
-  std::string failure;
 };
 
 struct PreparedShaderPayloadBytes {
@@ -86,7 +71,8 @@ struct FadePrimitiveRuntime::Impl {
 
   PreparedShader PrepareOne(std::uint64_t hash, const shader_desc& original) {
     PreparedShader state;
-    state.attempted = true;
+    bool matches = false;
+    std::string failure;
     std::optional<DxilInspectionOutput> inspected;
     FadePrimitiveDiagnostic diagnostic;
     std::optional<TargetDitherBypassResult> patched;
@@ -94,19 +80,21 @@ struct FadePrimitiveRuntime::Impl {
     try {
       auto dxc = dxc_pool.Acquire();
       if (!dxc) {
-        state.failure = "DXC context allocation failed";
+        failure = "DXC context allocation failed";
       } else if (!dxc->available()) {
-        state.failure = dxc->init_error();
+        failure = dxc->init_error();
       } else {
         inspected = dxc->InspectShader(original.code, original.code_size);
         if (!inspected->success) {
-          state.failure = inspected->error;
+          failure = inspected->error;
         } else {
           diagnostic = AnalyzeFadePrimitiveV1(inspected->original_ir);
-          analysis_reached_verdict = true;
-          state.matches = !diagnostic.instances.empty();
-          if (!state.matches) {
-            state.failure = "no fully verified transparency-filter primitive";
+          analysis_reached_verdict = !diagnostic.incomplete;
+          matches = !diagnostic.instances.empty();
+          if (diagnostic.incomplete) {
+            failure = "fade primitive analysis was incomplete";
+          } else if (!matches) {
+            failure = "no fully verified transparency-filter primitive";
           } else {
             matched_shaders.fetch_add(1, std::memory_order_relaxed);
             patched = PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
@@ -114,14 +102,14 @@ struct FadePrimitiveRuntime::Impl {
             if (!patched->success ||
                 patched->verified_instance_count != diagnostic.instances.size() ||
                 patched->patched_instance_count != diagnostic.instances.size()) {
-              state.failure = patched->error.empty() ?
+              failure = patched->error.empty() ?
                   "structural verification failed" : patched->error;
             } else {
               auto bytes = std::make_shared<std::vector<std::uint8_t>>();
               std::string error;
               DxilAssemblyValidationOutput result;
               if (!dxc->AssembleAndValidate(patched->llvm_ir, *bytes, error, result)) {
-                state.failure = error;
+                failure = error;
               } else {
                 state.bytecode = std::move(bytes);
                 prepared_shaders.fetch_add(1, std::memory_order_relaxed);
@@ -131,36 +119,39 @@ struct FadePrimitiveRuntime::Impl {
         }
       }
     } catch (const std::exception& exception) {
-      state.failure = "preparation exception: " + std::string(exception.what());
+      failure = "preparation exception: " + std::string(exception.what());
     } catch (...) {
-      state.failure = "preparation exception";
+      failure = "preparation exception";
     }
     if (ShaderPreparationIsFailure(ClassifyShaderPreparation(
-            analysis_reached_verdict, state.matches,
+            analysis_reached_verdict, matches,
             state.bytecode != nullptr)))
       replacements_failed.fetch_add(1, std::memory_order_relaxed);
 
     if (observer) {
-      FadePrimitiveRuntimeObserver::ShaderPreparationObservation observation;
-      observation.original_shader_hash = hash;
-      observation.original_bytecode_size = original.code_size;
-      observation.inspection_succeeded = inspected.has_value() && inspected->success;
-      if (inspected) {
-        if (!inspected->success) observation.inspection_error = inspected->error;
-      } else {
-        observation.inspection_error = state.failure;
+      try {
+        FadePrimitiveRuntimeObserver::ShaderPreparationObservation observation;
+        observation.original_shader_hash = hash;
+        observation.original_bytecode_size = original.code_size;
+        observation.inspection_succeeded = inspected.has_value() && inspected->success;
+        if (inspected) {
+          if (!inspected->success) observation.inspection_error = inspected->error;
+        } else {
+          observation.inspection_error = failure;
+        }
+        if (observation.inspection_succeeded)
+          observation.original_ir = &inspected->original_ir;
+        observation.fade_primitive = diagnostic;
+        if (patched) {
+          observation.pre_fade_evidence = patched->instance_evidence;
+          observation.patch_succeeded = patched->success;
+          if (!patched->success) observation.patch_failure = failure;
+        }
+        observation.prepared_succeeded = state.bytecode != nullptr;
+        observation.prepared_failure = failure;
+        observer->OnShaderPrepared(observation);
+      } catch (...) {
       }
-      if (observation.inspection_succeeded)
-        observation.original_ir = &inspected->original_ir;
-      observation.fade_primitive = diagnostic;
-      if (patched) {
-        observation.pre_fade_evidence = patched->instance_evidence;
-        observation.patch_succeeded = patched->success;
-        if (!patched->success) observation.patch_failure = state.failure;
-      }
-      observation.prepared_succeeded = state.bytecode != nullptr;
-      observation.prepared_failure = state.failure;
-      observer->OnShaderPrepared(observation);
     }
     return state;
   }
@@ -171,11 +162,8 @@ struct FadePrimitiveRuntime::Impl {
         hash,
         [&] { return PrepareOne(hash, original); },
         [&] {
-          PreparedShader aborted;
-          aborted.attempted = true;
-          aborted.failure = "preparation aborted";
           replacements_failed.fetch_add(1, std::memory_order_relaxed);
-          return aborted;
+          return PreparedShader{};
         });
     return state.bytecode;
   }
@@ -201,20 +189,26 @@ void FadePrimitiveRuntime::OnInitDevice(device* owner) {
 
 void FadePrimitiveRuntime::OnDestroyDevice(device* owner) {
   if (!owner || owner->get_api() != device_api::d3d12) return;
-  auto teardown = impl_->activity.Deactivate(DeviceKey(owner));
-  if (!teardown) return;
-  impl_->replacements.OnDestroyOwner(DeviceKey(owner), [owner](pipeline replacement) {
-    ScopedFlag internal(g_internal_destroy);
-    owner->destroy_pipeline(replacement);
-  });
-  if (impl_->device_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+  bool should_drain = false;
+  {
+    auto teardown = impl_->activity.Deactivate(DeviceKey(owner));
+    if (!teardown) return;
+    impl_->replacements.OnDestroyOwner(DeviceKey(owner), [owner](pipeline replacement) {
+      ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Destroy);
+      owner->destroy_pipeline(replacement);
+    });
+    should_drain = impl_->device_count.fetch_sub(1, std::memory_order_acq_rel) == 1;
+  }
+  if (should_drain) {
     impl_->dxc_pool.Drain();
   }
 }
 
 void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
     std::uint32_t count, const pipeline_subobject* subobjects, pipeline application) {
-  if (g_internal_create || !owner || application.handle == 0) return;
+  if (IsInternalPipelineEvent(InternalPipelineEventKind::Create) || !owner ||
+      application.handle == 0)
+    return;
   auto active = impl_->activity.Acquire(DeviceKey(owner));
   if (!active) return;
   const shader_desc* original = nullptr;
@@ -222,15 +216,18 @@ void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
   const bool has_pixel_shader =
       FindDxilPixelShader(count, subobjects, original, hash);
   if (impl_->observer) {
-    FadePrimitiveRuntimeObserver::PipelineInitObservation observation;
-    observation.device = owner;
-    observation.application_pipeline = application.handle;
-    observation.pixel_shader_identified = has_pixel_shader;
-    observation.pixel_shader_hash = has_pixel_shader ? hash : 0;
-    impl_->observer->OnPipelineInit(observation);
+    try {
+      FadePrimitiveRuntimeObserver::PipelineInitObservation observation;
+      observation.device = owner;
+      observation.application_pipeline = application.handle;
+      observation.pixel_shader_identified = has_pixel_shader;
+      observation.pixel_shader_hash = has_pixel_shader ? hash : 0;
+      impl_->observer->OnPipelineInit(observation);
+    } catch (...) {
+    }
   }
   const auto destroy_replacement = [owner](pipeline replacement) {
-    ScopedFlag internal(g_internal_destroy);
+    ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Destroy);
     owner->destroy_pipeline(replacement);
   };
   const auto init_result = impl_->replacements.OnInit(
@@ -257,7 +254,7 @@ void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
           return std::nullopt;
         }
         pipeline replacement{};
-        ScopedFlag internal(g_internal_create);
+        ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Create);
         if (!owner->create_pipeline(layout, count, replacement_subobjects.data(),
                 &replacement) || replacement.handle == 0) {
           impl_->replacements_failed.fetch_add(1, std::memory_order_relaxed);
@@ -271,26 +268,29 @@ void FadePrimitiveRuntime::OnInitPipeline(device* owner, pipeline_layout layout,
 }
 
 void FadePrimitiveRuntime::OnDestroyPipeline(device* owner, pipeline application) {
-  if (g_internal_destroy || !owner || application.handle == 0) return;
+  if (IsInternalPipelineEvent(InternalPipelineEventKind::Destroy) || !owner ||
+      application.handle == 0)
+    return;
   auto active = impl_->activity.Acquire(DeviceKey(owner));
   if (!active) return;
   impl_->replacements.OnDestroyPipeline(DeviceKey(owner), application.handle,
       [owner](pipeline replacement) {
-        ScopedFlag internal(g_internal_destroy);
+        ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Destroy);
         owner->destroy_pipeline(replacement);
       });
 }
 
 void FadePrimitiveRuntime::OnBindPipeline(command_list* list, pipeline_stage stages,
     pipeline application) {
-  if (g_internal_bind || !impl_->enabled.load(std::memory_order_relaxed) ||
+  if (IsInternalPipelineEvent(InternalPipelineEventKind::Bind) ||
+      !impl_->enabled.load(std::memory_order_relaxed) ||
       !list || (stages & pipeline_stage::pixel_shader) != pipeline_stage::pixel_shader)
     return;
   device* owner = list->get_device();
   if (!owner) return;
   impl_->replacements.OnBind(DeviceKey(owner), application.handle,
       [&](pipeline replacement) {
-        ScopedFlag internal(g_internal_bind);
+        ScopedInternalPipelineEvent internal(InternalPipelineEventKind::Bind);
         list->bind_pipeline(stages, replacement);
         impl_->replacement_binds.fetch_add(1, std::memory_order_relaxed);
       });

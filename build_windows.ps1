@@ -183,31 +183,8 @@ if ($ShaderGame) {
     exit $LASTEXITCODE
 }
 
-$testTargets = @(
-    'pipeline_generation_state_tests',
-    'dxc_validation_policy_tests',
-    'shader_preparation_outcome_tests',
-    'device_activity_state_tests',
-    'dxil_dither_diagnostic_tests',
-    'fade_primitive_detector_tests',
-    'dxil_ir_lexer_tests',
-    'pre_fade_fmin_analysis_tests',
-    'target_dither_bypass_tests',
-    'fade_control_state_tests',
-    'descriptor_table_state_tests',
-    'fade_control_snapshot_tests',
-    'trace_submission_identity_tests',
-    'manual_capture_state_tests',
-    'fade_control_membership_tests',
-    'resource_lifecycle_state_tests',
-    'single_flight_cache_tests',
-    'memory_telemetry_tests',
-    'trace_submission_presence_tests',
-    'complete_dxil_validation_tests'
-)
-
 Write-Host 'Compiling Release test targets...'
-& $cmake.Source --build $build --config Release --target $testTargets
+& $cmake.Source --build $build --config Release --target wuwatfr_tests
 if ($LASTEXITCODE -ne 0) { Fail 'Test compilation failed. See the compiler errors above.' }
 
 $ctest = Join-Path (Split-Path -Parent $cmake.Source) 'ctest.exe'
@@ -220,7 +197,7 @@ Write-Host 'Running all Release CTest tests...'
 if ($LASTEXITCODE -ne 0) { Fail 'Tests failed; build verification did not succeed.' }
 
 Write-Host 'Compiling Debug test targets...'
-& $cmake.Source --build $build --config Debug --target $testTargets
+& $cmake.Source --build $build --config Debug --target wuwatfr_tests
 if ($LASTEXITCODE -ne 0) { Fail 'Debug test compilation failed. See the compiler errors above.' }
 
 Write-Host 'Running all Debug CTest tests...'

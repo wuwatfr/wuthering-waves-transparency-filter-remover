@@ -54,14 +54,30 @@ def pixel_container(data):
 
 def libraries(log):
     table = bytes(i ^ (165 if i % 2 else 239) for i in range(256))
-    with log.open("rb") as stream:
-        stream.read(3)
-        data = stream.read().translate(table)
-    if not data.startswith(b"Log file open, "):
-        raise ValueError("Unknown UE log format")
-    return [{"archive": name.decode("utf8"), "unique": int(count)}
-            for name, count in re.findall(
-                rb"LogShaderLibrary: Display: Using [^\r\n]*?Content/([^\r\n]+?\.ushaderbytecode) for material shader code\. Total (\d+) unique", data)]
+    seen = set()
+    current = log
+    while True:
+        resolved = current.resolve()
+        if resolved in seen or len(seen) >= 32:
+            raise ValueError("Unknown UE log format")
+        seen.add(resolved)
+        with current.open("rb") as stream:
+            stream.read(3)
+            data = stream.read().translate(table)
+        if data.startswith(b"Log file open, "):
+            return [{"archive": name.decode("utf8"), "unique": int(count)}
+                    for name, count in re.findall(
+                        rb"LogShaderLibrary: Display: Using [^\r\n]*?Content/([^\r\n]+?\.ushaderbytecode) for material shader code\. Total (\d+) unique", data)]
+        rotated = re.match(
+            rb"\[(\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}):\d+\]\[\d+\]\[[^\]]+\]Log file open, \[\1\]",
+            data)
+        if not rotated:
+            raise ValueError("Unknown UE log format")
+        stamp = rotated[1].decode("ascii")
+        previous = list(current.parent.glob(f"Client-backup-*-{stamp}.log"))
+        if len(previous) != 1:
+            raise ValueError("Unknown UE log format")
+        current = previous[0]
 
 
 

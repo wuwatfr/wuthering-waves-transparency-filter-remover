@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.2.2 - 2026-12-25
+
+### Added
+
+- **Hide on-screen UID** hides the UID in the bottom-right corner.
+- **Remove underwater distortion** removes the underwater mosaic effect.
+
+Both options are off by default and can be enabled independently in ReShade.
+
+### Fixed
+
+- Improved Transparency Filter detection and fixed issues with runtime state tracking.
+
 ## v1.2.0 - 2026-12-24
 
 ### Fixed

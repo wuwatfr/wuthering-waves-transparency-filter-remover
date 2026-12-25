@@ -166,6 +166,37 @@ call void @dx.op.discard(i32 82, i1 %kill)
     reject("i8 2, float %exp2", "i8 1, float %exp2");
     reject("%exp2 =", "call void @escape(float %log2)\n%exp2 =");
     reject("!dx.resources", "!missing");
+    reject("!12 = !{i32 4, %Material* undef, !\"\", i32 0, i32 4",
+        "!12 = !{i32 4, %Material* undef, !\"\", i32 18446744073709551616, i32 4");
+    reject("!dx.resources = !{!10}", "!dx.resources = !{!18446744073709551626}");
+    {
+      auto merged = paired;
+      replace(merged,
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %exp1)\n",
+          "%mix01 = fadd fast float %exp0, %exp1\n"
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %mix01)\n");
+      CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+          merged).success);
+    }
+    {
+      auto reused = paired;
+      replace(reused,
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %exp1)\n",
+          "%dead1 = fadd fast float %exp1, %exp0\n"
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %exp0)\n");
+      CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+          reused).success);
+    }
+    {
+      auto bypassed = paired;
+      replace(bypassed,
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 2, float %exp2)\n",
+          "%mix12 = fadd fast float %exp1, %exp2\n"
+          "call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 2, float %alpha)\n");
+      replace(bypassed, "i8 1, float %exp1", "i8 1, float %mix12");
+      CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+          bypassed).success);
+    }
     const std::string coverage = R"(%coverage = call float @dx.op.unary.f32(i32 7, float %alpha)
 %weight = fmul fast float %opacity, %coverage
 %opacityOut = phi float [ 1.000000e+00, %a ], [ %weight, %b ], [ %weight, %c ]
@@ -590,13 +621,9 @@ entry:
     CHECK(!result.success);
     CHECK(result.patched_instance_count == 0);
     CHECK(result.llvm_ir.empty());
-    CHECK(result.error.find("share a pre-Fade rewrite range") != std::string::npos);
-    // Both instances individually reached a Matched analysis before the
-    // shared-range check ran; a failure discovered only after the per-
-    // instance loop completed does not truncate already-completed evidence.
-    CHECK(result.instance_evidence.size() == 2);
-    for (const auto& evidence : result.instance_evidence)
-      CHECK(evidence.analysis.status == wuwa_tfr::PreFadeFMinStatus::Matched);
+    CHECK(result.error.find("escapes before the verified merge") !=
+        std::string::npos);
+    CHECK(result.instance_evidence.empty());
   }
 
   // ---- post-patch: the verified primitive itself survives byte-identically ----
@@ -647,6 +674,38 @@ entry:
     incomplete.replace(at, same_row_prefix.size(), long_chain_prefix);
     const auto result =
         wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(incomplete);
+    CHECK(!result.success);
+    CHECK(result.patched_instance_count == 0);
+    CHECK(result.llvm_ir.empty());
+    CHECK(result.error.find("incomplete") != std::string::npos);
+  }
+
+  for (const bool incomplete_first : {false, true}) {
+    std::string mixed = all_instances_ir;
+    std::string chain;
+    const std::string root = incomplete_first ? "%d0" : "%d1";
+    for (int index = 0; index < 4096; ++index) {
+      const std::string value = "%limit_c" + std::to_string(index);
+      const std::string input = index == 0 ? root :
+          "%limit_c" + std::to_string(index - 1);
+      chain += value + " = fadd fast float " + input + ", 0.000000e+00\n";
+    }
+    const std::string target = incomplete_first
+        ? "%d0_sat = call float @dx.op.unary.f32(i32 7, float %d0)  ; Saturate(value)"
+        : "%d1_clamped = call float @dx.op.binary.f32(i32 36, float %d1, float 1.000000e+00)  ; FMin(a,b)";
+    const std::string replacement = incomplete_first
+        ? chain + "%d0_sat = call float @dx.op.unary.f32(i32 7, float %limit_c4095)  ; Saturate(value)"
+        : chain + "%d1_clamped = call float @dx.op.binary.f32(i32 36, float %limit_c4095, float 1.000000e+00)  ; FMin(a,b)";
+    const std::size_t at = mixed.find(target);
+    CHECK(at != std::string::npos);
+    mixed.replace(at, target.size(), replacement);
+
+    const auto diagnostic = wuwa_tfr::AnalyzeFadePrimitiveV1(mixed);
+    CHECK(diagnostic.incomplete);
+    CHECK(diagnostic.instances.size() == 1);
+    const auto result =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
+            mixed, diagnostic);
     CHECK(!result.success);
     CHECK(result.patched_instance_count == 0);
     CHECK(result.llvm_ir.empty());

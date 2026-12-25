@@ -55,6 +55,7 @@ struct FadePrimitiveInstance {
 
 struct FadePrimitiveDiagnostic {
   std::vector<FadePrimitiveInstance> instances;
+  bool incomplete = false;
 };
 
 FadePrimitiveDiagnostic AnalyzeFadePrimitiveV1(const std::string& llvm_ir);

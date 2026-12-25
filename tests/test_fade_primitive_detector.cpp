@@ -714,7 +714,9 @@ entry:
         "%kill = fcmp fast olt float %score, 0.000000e+00\n"
         "call void @dx.op.discard(i32 82, i1 %kill)\n";
     limited.insert(limited.rfind("\n}\n"), chain);
-    CHECK(wuwa_tfr::AnalyzeFadePrimitiveV1(limited).instances.empty());
+    const auto limited_result = wuwa_tfr::AnalyzeFadePrimitiveV1(limited);
+    CHECK(limited_result.instances.empty());
+    CHECK(limited_result.incomplete);
     CHECK(!wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(
         limited).success);
   }
