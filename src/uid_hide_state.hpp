@@ -107,9 +107,13 @@ struct UidHideBindingState {
       std::uint64_t epoch, float width, float height) noexcept {
     if (epoch == 0) return;
     SyncEpoch(epoch);
-    vp0_known = true;
+    vp0_known = width > 0 && height > 0;
     vp0_width = width;
     vp0_height = height;
+  }
+
+  void OnExecuteBundle() noexcept {
+    pso_known = vb0_known = ib_known = false;
   }
 
   void OnBindVertexBuffer0(std::uint64_t epoch, std::uint64_t handle,

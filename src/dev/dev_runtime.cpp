@@ -152,9 +152,10 @@ bool OnDevUidDrawIndexed(command_list* command_list, std::uint32_t index_count,
 
 void OnExecuteDevRuntimeSecondaryCommandList(
     command_list* primary, command_list* secondary) {
-  if (g_target_process)
-    g_dev_underwater_distortion_runtime.OnExecuteSecondaryCommandList(
-        primary, secondary);
+  if (!g_target_process) return;
+  g_dev_uid_hide_runtime.OnExecuteBundle(primary);
+  g_dev_underwater_distortion_runtime.OnExecuteSecondaryCommandList(
+      primary, secondary);
 }
 
 void OnExecuteDevRuntimeCommandList(

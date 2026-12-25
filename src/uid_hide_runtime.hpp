@@ -43,6 +43,7 @@ class UidHideRuntime {
   void OnInitCommandList(reshade::api::command_list* cmd_list);
   void OnDestroyCommandList(reshade::api::command_list* cmd_list);
   void OnResetCommandList(reshade::api::command_list* cmd_list);
+  void OnExecuteBundle(reshade::api::command_list* primary);
   void OnBindPipeline(reshade::api::command_list* cmd_list,
       reshade::api::pipeline_stage stages,
       reshade::api::pipeline application_pipeline);

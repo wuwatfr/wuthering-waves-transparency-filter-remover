@@ -125,6 +125,10 @@ struct UnderwaterDistortionBindingState {
     rt0_view = 0;
   }
 
+  void OnExecuteBundle() noexcept {
+    pso_known = vb0_known = ib_known = false;
+  }
+
   void OnBindVertexBuffer0(std::uint64_t epoch, std::uint64_t handle,
       std::uint32_t stride) noexcept {
     if (epoch == 0) return;

@@ -233,6 +233,12 @@ void UidHideRuntime::OnResetCommandList(command_list* cmd_list) {
   if (state) state->ResetBindings();
 }
 
+void UidHideRuntime::OnExecuteBundle(command_list* primary) {
+  if (!primary || !toggle_.enabled()) return;
+  auto* state = primary->get_private_data<UidHideCommandListState>();
+  if (state) state->bindings.OnExecuteBundle();
+}
+
 void UidHideRuntime::OnBindPipeline(command_list* cmd_list,
     pipeline_stage stages, pipeline application_pipeline) {
   if (IsInternalPipelineEvent()) return;
@@ -286,10 +292,12 @@ bool UidHideRuntime::OnEndRenderPass(command_list* cmd_list) {
 void UidHideRuntime::OnBindViewports(command_list* cmd_list,
     std::uint32_t first, std::uint32_t count, const viewport* viewports) {
   const std::uint64_t epoch = toggle_.active_epoch();
-  if (epoch == 0 || !cmd_list || count == 0 || !viewports || first != 0) return;
+  if (epoch == 0 || !cmd_list || first != 0) return;
   auto* state = cmd_list->get_private_data<UidHideCommandListState>();
   if (!state) return;
-  state->bindings.OnBindViewport0(epoch, viewports[0].width, viewports[0].height);
+  const bool bound = count != 0 && viewports;
+  state->bindings.OnBindViewport0(epoch, bound ? viewports[0].width : 0.0f,
+      bound ? viewports[0].height : 0.0f);
 }
 
 void UidHideRuntime::OnBindVertexBuffers(command_list* cmd_list,

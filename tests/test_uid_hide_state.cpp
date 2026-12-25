@@ -159,7 +159,13 @@ void ResourceRebindsAndResetEnforceCompleteness() {
   state.OnBindRenderTargets(epoch, 1, 100);
   CHECK(state.CanEvaluateDraw(epoch));
 
+  state.OnExecuteBundle();
+  CHECK(!state.CanEvaluateDraw(epoch));
+  CHECK(!state.pso_known && !state.vb0_known && !state.ib_known);
+  CHECK(state.rt_known && state.vp0_known);
+  BindComplete(state, epoch);
   state.OnBindViewport0(epoch, 0.0f, 1080.0f);
+  CHECK(!state.vp0_known);
   CHECK(!state.CanEvaluateDraw(epoch));
   state.OnBindViewport0(epoch, 2560.0f, 1080.0f);
   CHECK(state.CanEvaluateDraw(epoch));

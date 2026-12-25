@@ -195,9 +195,10 @@ bool OnPublicDrawIndexed(command_list* list, std::uint32_t index_count,
 
 void OnExecutePublicSecondaryCommandList(
     command_list* primary, command_list* secondary) {
-  if (g_target_process)
-    g_public_underwater_distortion_runtime.OnExecuteSecondaryCommandList(
-        primary, secondary);
+  if (!g_target_process) return;
+  g_public_uid_hide_runtime.OnExecuteBundle(primary);
+  g_public_underwater_distortion_runtime.OnExecuteSecondaryCommandList(
+      primary, secondary);
 }
 
 void OnExecutePublicCommandList(command_queue* queue, command_list* list) {

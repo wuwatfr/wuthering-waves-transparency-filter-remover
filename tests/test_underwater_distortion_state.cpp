@@ -40,6 +40,11 @@ void ToggleEpochInvalidatesStaleBindings() {
   CHECK(epoch1 != 0);
   BindComplete(state, epoch1, kDistortionGroup);
   CHECK(state.CanEvaluateDraw(epoch1));
+  state.OnExecuteBundle();
+  CHECK(!state.CanEvaluateDraw(epoch1));
+  CHECK(!state.pso_known && !state.vb0_known && !state.ib_known);
+  CHECK(state.rt_known);
+  BindComplete(state, epoch1, kDistortionGroup);
 
   toggle.set_enabled(false);
   CHECK(toggle.active_epoch() == 0);

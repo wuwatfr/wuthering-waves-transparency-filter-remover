@@ -373,7 +373,9 @@ void UnderwaterDistortionRuntime::OnExecuteSecondaryCommandList(
       primary->get_private_data<UnderwaterDistortionCommandListState>();
   auto* secondary_state =
       secondary->get_private_data<UnderwaterDistortionCommandListState>();
-  if (!primary_state || !secondary_state ||
+  if (!primary_state) return;
+  primary_state->bindings.OnExecuteBundle();
+  if (!secondary_state ||
       secondary_state->observations_epoch != epoch ||
       secondary_state->pending_observations.empty())
     return;
@@ -387,22 +389,18 @@ void UnderwaterDistortionRuntime::OnExecuteCommandList(
   if (epoch == 0 || !cmd_list) return;
   auto* state =
       cmd_list->get_private_data<UnderwaterDistortionCommandListState>();
-  if (!state || state->pending_observations.empty()) return;
-  if (state->observations_epoch != epoch) {
-    state->pending_observations.clear();
+  if (!state || state->observations_epoch != epoch ||
+      state->pending_observations.empty())
     return;
+  std::lock_guard lock(tracker_mutex_);
+  if (toggle_.active_epoch() != epoch) return;
+  auto& device_state = device_trackers_[state->device];
+  if (device_state.observed_epoch != epoch) {
+    device_state.tracker.Reset();
+    device_state.observed_epoch = epoch;
   }
-  {
-    std::lock_guard lock(tracker_mutex_);
-    auto& device_state = device_trackers_[state->device];
-    if (device_state.observed_epoch != epoch) {
-      device_state.tracker.Reset();
-      device_state.observed_epoch = epoch;
-    }
-    for (const auto& obs : state->pending_observations)
-      device_state.tracker.RecordObserved(obs.group, obs.mesh_kind);
-  }
-  state->pending_observations.clear();
+  for (const auto& obs : state->pending_observations)
+    device_state.tracker.RecordObserved(obs.group, obs.mesh_kind);
 }
 
 void UnderwaterDistortionRuntime::OnPresent(command_queue* queue) {
@@ -412,6 +410,7 @@ void UnderwaterDistortionRuntime::OnPresent(command_queue* queue) {
   if (!owner || owner->get_api() != device_api::d3d12) return;
   const DeviceIdentity device_key = DeviceKey(owner);
   std::lock_guard lock(tracker_mutex_);
+  if (toggle_.active_epoch() != epoch) return;
   auto it = device_trackers_.find(device_key);
   if (it == device_trackers_.end()) return;
   if (it->second.observed_epoch != epoch) {
