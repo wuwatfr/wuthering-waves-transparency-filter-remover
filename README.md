@@ -78,6 +78,15 @@ WuwaTFR section.
 The setting can be changed at runtime without restarting the game. Its value
 is stored in `WuwaTFR.ini` as `EnableTFR`.
 
+Two independent options are off by default. The overlay saves both settings
+in the same INI file.
+
+- **Hide on-screen UID** (`HideUID`) hides the recognized bottom-right UID.
+  Check the result before sharing a recording, especially after a layout change.
+- **Remove underwater distortion** (`HideUnderwaterDistortion`) skips the
+  underwater mosaic effect once both rendering passes have been observed.
+  The effect may appear briefly when entering water.
+
 ## FAQ
 
 ### Does it work in the DirectX 12 version of the game?

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Add independent overlay toggles for hiding the on-screen UID and removing
+  underwater distortion. Both default to off and persist in `WuwaTFR.ini`.
+
 ## v1.2.0 - 2026-12-24
 
 ### Fixed
