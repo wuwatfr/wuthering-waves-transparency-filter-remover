@@ -17,6 +17,7 @@
 #include "internal_pipeline_event.hpp"
 #include "memory_telemetry.hpp"
 #include "uid_hide_runtime.hpp"
+#include "underwater_distortion_runtime.hpp"
 
 using namespace reshade::api;
 
@@ -31,6 +32,7 @@ namespace {
 
 wuwa_tfr::FadePrimitiveRuntime g_public_antifade_runtime;
 wuwa_tfr::UidHideRuntime g_public_uid_hide_runtime;
+wuwa_tfr::UnderwaterDistortionRuntime g_public_underwater_distortion_runtime;
 wuwa_tfr::MemoryTelemetryController g_memory_telemetry;
 
 struct ProcessMemoryTelemetryMetrics {
@@ -76,6 +78,7 @@ void OnDestroyPublicDevice(device* owner) {
   if (!g_target_process) return;
   g_public_antifade_runtime.OnDestroyDevice(owner);
   g_public_uid_hide_runtime.OnDestroyDevice(owner);
+  g_public_underwater_distortion_runtime.OnDestroyDevice(owner);
 }
 
 void OnInitPublicPipeline(device* owner, pipeline_layout layout,
@@ -86,12 +89,16 @@ void OnInitPublicPipeline(device* owner, pipeline_layout layout,
       owner, layout, count, subobjects, application_pipeline);
   g_public_uid_hide_runtime.OnInitPipeline(
       owner, layout, count, subobjects, application_pipeline);
+  g_public_underwater_distortion_runtime.OnInitPipeline(
+      owner, layout, count, subobjects, application_pipeline);
 }
 
 void OnDestroyPublicPipeline(device* owner, pipeline application_pipeline) {
   if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_public_antifade_runtime.OnDestroyPipeline(owner, application_pipeline);
   g_public_uid_hide_runtime.OnDestroyPipeline(owner, application_pipeline);
+  g_public_underwater_distortion_runtime.OnDestroyPipeline(
+      owner, application_pipeline);
 }
 
 void OnBindPublicPipeline(command_list* list, pipeline_stage stages,
@@ -99,35 +106,54 @@ void OnBindPublicPipeline(command_list* list, pipeline_stage stages,
   if (!g_target_process || wuwa_tfr::IsInternalPipelineEvent()) return;
   g_public_antifade_runtime.OnBindPipeline(list, stages, application_pipeline);
   g_public_uid_hide_runtime.OnBindPipeline(list, stages, application_pipeline);
+  g_public_underwater_distortion_runtime.OnBindPipeline(
+      list, stages, application_pipeline);
 }
 
 void OnInitPublicCommandList(command_list* list) {
-  if (g_target_process) g_public_uid_hide_runtime.OnInitCommandList(list);
+  if (!g_target_process) return;
+  g_public_uid_hide_runtime.OnInitCommandList(list);
+  g_public_underwater_distortion_runtime.OnInitCommandList(list);
 }
 
 void OnDestroyPublicCommandList(command_list* list) {
-  if (g_target_process) g_public_uid_hide_runtime.OnDestroyCommandList(list);
+  if (!g_target_process) return;
+  g_public_uid_hide_runtime.OnDestroyCommandList(list);
+  g_public_underwater_distortion_runtime.OnDestroyCommandList(list);
 }
 
 void OnResetPublicCommandList(command_list* list) {
-  if (g_target_process) g_public_uid_hide_runtime.OnResetCommandList(list);
+  if (!g_target_process) return;
+  g_public_uid_hide_runtime.OnResetCommandList(list);
+  g_public_underwater_distortion_runtime.OnResetCommandList(list);
 }
 
 void OnBindPublicRenderTargets(command_list* list, std::uint32_t count,
     const resource_view* rtvs, resource_view dsv) {
-  if (g_target_process)
-    g_public_uid_hide_runtime.OnBindRenderTargets(list, count, rtvs, dsv);
+  if (!g_target_process) return;
+  g_public_uid_hide_runtime.OnBindRenderTargets(list, count, rtvs, dsv);
+  g_public_underwater_distortion_runtime.OnBindRenderTargets(
+      list, count, rtvs, dsv);
 }
 
 bool OnBeginPublicRenderPass(command_list* list, std::uint32_t count,
     const render_pass_render_target_desc* rts,
     const render_pass_depth_stencil_desc* ds, render_pass_flags flags) {
-  return g_target_process &&
-         g_public_uid_hide_runtime.OnBeginRenderPass(list, count, rts, ds, flags);
+  if (!g_target_process) return false;
+  const bool uid_skip =
+      g_public_uid_hide_runtime.OnBeginRenderPass(list, count, rts, ds, flags);
+  const bool underwater_skip =
+      g_public_underwater_distortion_runtime.OnBeginRenderPass(
+          list, count, rts, ds, flags);
+  return uid_skip || underwater_skip;
 }
 
 bool OnEndPublicRenderPass(command_list* list) {
-  return g_target_process && g_public_uid_hide_runtime.OnEndRenderPass(list);
+  if (!g_target_process) return false;
+  const bool uid_skip = g_public_uid_hide_runtime.OnEndRenderPass(list);
+  const bool underwater_skip =
+      g_public_underwater_distortion_runtime.OnEndRenderPass(list);
+  return uid_skip || underwater_skip;
 }
 
 void OnBindPublicViewports(command_list* list, std::uint32_t first,
@@ -139,24 +165,44 @@ void OnBindPublicViewports(command_list* list, std::uint32_t first,
 void OnBindPublicVertexBuffers(command_list* list, std::uint32_t first,
     std::uint32_t count, const resource* buffers, const std::uint64_t* offsets,
     const std::uint32_t* strides) {
-  if (g_target_process)
-    g_public_uid_hide_runtime.OnBindVertexBuffers(
-        list, first, count, buffers, offsets, strides);
+  if (!g_target_process) return;
+  g_public_uid_hide_runtime.OnBindVertexBuffers(
+      list, first, count, buffers, offsets, strides);
+  g_public_underwater_distortion_runtime.OnBindVertexBuffers(
+      list, first, count, buffers, offsets, strides);
 }
 
 void OnBindPublicIndexBuffer(command_list* list, resource buffer,
     std::uint64_t offset, std::uint32_t index_size) {
-  if (g_target_process)
-    g_public_uid_hide_runtime.OnBindIndexBuffer(list, buffer, offset, index_size);
+  if (!g_target_process) return;
+  g_public_uid_hide_runtime.OnBindIndexBuffer(list, buffer, offset, index_size);
+  g_public_underwater_distortion_runtime.OnBindIndexBuffer(
+      list, buffer, offset, index_size);
 }
 
 bool OnPublicDrawIndexed(command_list* list, std::uint32_t index_count,
     std::uint32_t instance_count, std::uint32_t first_index,
     std::int32_t vertex_offset, std::uint32_t first_instance) {
-  return g_target_process &&
-         g_public_uid_hide_runtime.OnDrawIndexed(
-             list, index_count, instance_count, first_index, vertex_offset,
-             first_instance);
+  if (!g_target_process) return false;
+  if (g_public_uid_hide_runtime.OnDrawIndexed(
+          list, index_count, instance_count, first_index, vertex_offset,
+          first_instance))
+    return true;
+  return g_public_underwater_distortion_runtime.OnDrawIndexed(
+      list, index_count, instance_count, first_index, vertex_offset,
+      first_instance);
+}
+
+void OnExecutePublicSecondaryCommandList(
+    command_list* primary, command_list* secondary) {
+  if (g_target_process)
+    g_public_underwater_distortion_runtime.OnExecuteSecondaryCommandList(
+        primary, secondary);
+}
+
+void OnExecutePublicCommandList(command_queue* queue, command_list* list) {
+  if (g_target_process)
+    g_public_underwater_distortion_runtime.OnExecuteCommandList(queue, list);
 }
 
 void EmitPublicMemoryTelemetryPresent() {
@@ -207,8 +253,14 @@ void EmitPublicMemoryTelemetryPresent() {
 }
 
 void OnPublicMemoryTelemetryPresent(
-    command_queue*, swapchain*, const rect*, const rect*, std::uint32_t,
+    command_queue* queue, swapchain*, const rect*, const rect*, std::uint32_t,
     const rect*) noexcept {
+  if (g_target_process) {
+    try {
+      g_public_underwater_distortion_runtime.OnPresent(queue);
+    } catch (...) {
+    }
+  }
   if (!g_memory_telemetry.enabled()) return;
   (void)wuwa_tfr::InvokeMemoryTelemetryNoThrow(
       [] { EmitPublicMemoryTelemetryPresent(); });
@@ -220,6 +272,8 @@ void InitializeVariant() {
   g_public_antifade_runtime.set_dxc_runtime_directory(g_addon_directory);
   g_public_antifade_runtime.set_enabled(wuwa_tfr::ConfigFlag(L"EnableTFR", true));
   g_public_uid_hide_runtime.set_enabled(wuwa_tfr::ConfigFlag(L"HideUID", false));
+  g_public_underwater_distortion_runtime.set_enabled(
+      wuwa_tfr::ConfigFlag(L"HideUnderwaterDistortion", false));
 }
 
 void RegisterVariantEvents() {
@@ -254,6 +308,11 @@ void RegisterVariantEvents() {
       OnBindPublicIndexBuffer);
   reshade::register_event<reshade::addon_event::draw_indexed>(
       OnPublicDrawIndexed);
+  reshade::register_event<
+      reshade::addon_event::execute_secondary_command_list>(
+      OnExecutePublicSecondaryCommandList);
+  reshade::register_event<reshade::addon_event::execute_command_list>(
+      OnExecutePublicCommandList);
   reshade::register_event<reshade::addon_event::present>(
       OnPublicMemoryTelemetryPresent);
 }
@@ -269,6 +328,14 @@ void DrawVariantOverlay() {
   if (ImGui::Checkbox("Hide on-screen UID", &hide_uid_enabled)) {
     g_public_uid_hide_runtime.set_enabled(hide_uid_enabled);
     wuwa_tfr::SaveConfigFlag(L"HideUID", hide_uid_enabled);
+  }
+  bool hide_underwater_enabled =
+      g_public_underwater_distortion_runtime.enabled();
+  if (ImGui::Checkbox(
+          "Remove underwater distortion", &hide_underwater_enabled)) {
+    g_public_underwater_distortion_runtime.set_enabled(hide_underwater_enabled);
+    wuwa_tfr::SaveConfigFlag(
+        L"HideUnderwaterDistortion", hide_underwater_enabled);
   }
   bool memory_telemetry_enabled = g_memory_telemetry.enabled();
   if (ImGui::Checkbox("Log memory telemetry (10 s)", &memory_telemetry_enabled))
