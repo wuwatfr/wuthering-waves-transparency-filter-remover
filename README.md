@@ -36,6 +36,7 @@ full license terms.
 ## Features
 
 - Removes the camera-proximity Transparency Filter.
+- Optionally hides the bottom-right UID and removes the underwater mosaic effect.
 - Uses automatic runtime structural detection for verified pixel shaders.
 - Handles newly created character, form, skill, and animation pipeline states.
 - Uses no character-specific or shader-hash allowlist.
@@ -78,8 +79,8 @@ WuwaTFR section.
 The setting can be changed at runtime without restarting the game. Its value
 is stored in `WuwaTFR.ini` as `EnableTFR`.
 
-Two independent options are off by default. The overlay saves both settings
-in the same INI file.
+Two more options are off by default. They work independently of **Remove
+Transparency Filter** and the overlay saves both settings in the same INI file.
 
 - **Hide on-screen UID** (`HideUID`) hides the recognized bottom-right UID.
   Check the result before sharing a recording, especially after a layout change.
@@ -118,8 +119,8 @@ patched speculatively.
 
 ### Does it change anything besides the Transparency Filter?
 
-The patch is narrowly scoped to the validated camera-proximity fade
-component; unrelated fade inputs in the same shader are preserved.
+By default, only the camera-proximity fade changes. **Hide on-screen UID**
+and **Remove underwater distortion** are separate options. See [Usage](#usage).
 
 ### Can I turn it off without restarting the game?
 
@@ -164,8 +165,7 @@ memory elsewhere.
 
 ## Reporting Visual Regressions
 
-When reporting a visual regression, compare the same scene with **Remove
-Transparency Filter** enabled and disabled.
+Compare the same scene with the affected option enabled and disabled.
 
 ## Building
 
