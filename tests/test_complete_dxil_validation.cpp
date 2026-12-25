@@ -13,7 +13,7 @@
 #include <vector>
 
 int main(int argc, char** argv) {
-  CHECK(argc == 2);
+  CHECK(argc == 3);
   std::ifstream input(argv[1], std::ios::binary);
   const std::string fixture(std::istreambuf_iterator<char>(input), {});
   CHECK(fixture.find("dxcoob 1.9.2602.24") != std::string::npos);
@@ -70,5 +70,52 @@ int main(int argc, char** argv) {
     CHECK(rejected.llvm_ir.empty());
   }
 
+  std::ifstream paired_input(argv[2], std::ios::binary);
+  CHECK(paired_input);
+  const std::string paired(std::istreambuf_iterator<char>(paired_input), {});
+  const auto dual =
+      wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(paired);
+  CHECK(dual.success);
+  CHECK(dual.patched_instance_count == 2);
+  CHECK(dual.instance_evidence.size() == 2);
+  using Consumer = wuwa_tfr::FadePrimitiveConsumer;
+  CHECK(dual.instance_evidence[0].instance.consumer == Consumer::Discard);
+  CHECK(dual.instance_evidence[1].instance.consumer == Consumer::SvTargetRgb);
+  CHECK(dual.instance_evidence[1].instance.rgb_power_curve);
+  CHECK(dxc.AssembleAndValidate(dual.llvm_ir, bytecode, error, output));
+  CHECK(output.validation_succeeded);
+  CHECK(!bytecode.empty());
+
+  {
+    // Move only the RGB pair from c0.xy to c0.zw. Both pairs remain
+    // adjacent and ordered, so rejection must occur at the pairing check.
+    std::string mismatch = paired;
+    const auto clip = mismatch.find("call void @dx.op.discard");
+    const auto mask = mismatch.find("@dx.op.binary.f32(i32 36,", clip);
+    CHECK(mask != std::string::npos);
+    const auto x = mismatch.rfind(", 0", mask);
+    const auto y = mismatch.rfind(", 1", mask);
+    CHECK(x < mask && y < mask && x > clip && y > clip);
+    mismatch[x + 2] = '2';
+    mismatch[y + 2] = '3';
+    const auto rejected =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(mismatch);
+    CHECK(!rejected.success);
+    CHECK(rejected.llvm_ir.empty());
+    CHECK(rejected.instance_evidence.size() == 2);
+  }
+
+  {
+    // Replace one Log with Frc, breaking just one power channel.
+    std::string broken = paired;
+    const std::string log = "@dx.op.unary.f32(i32 23,";
+    const auto at = broken.find(log);
+    CHECK(at != std::string::npos);
+    broken.replace(at, log.size(), "@dx.op.unary.f32(i32 22,");
+    const auto rejected =
+        wuwa_tfr::PatchAllVerifiedFadePrimitiveInstancesPreFadeOperand(broken);
+    CHECK(!rejected.success);
+    CHECK(rejected.llvm_ir.empty());
+  }
   return 0;
 }

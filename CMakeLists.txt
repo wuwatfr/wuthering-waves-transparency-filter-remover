@@ -321,7 +321,8 @@ if(WIN32)
           "$<TARGET_FILE_DIR:complete_dxil_validation_tests>/dxil.dll")
       add_test(NAME complete_dxil_validation_tests
         COMMAND complete_dxil_validation_tests
-          "${CMAKE_SOURCE_DIR}/tests/fixtures/fade_primitive_validation.ll")
+          "${CMAKE_SOURCE_DIR}/tests/fixtures/fade_primitive_validation.ll"
+          "${CMAKE_SOURCE_DIR}/tests/fixtures/paired_rgb_discard.ll")
     endif()
   else()
     message(STATUS "Windows add-on targets disabled: set RESHADE_INCLUDE_DIR, DXC_INCLUDE_DIR and IMGUI_INCLUDE_DIR")
