@@ -73,8 +73,8 @@ UnderwaterDistortionGroupKey ClassifyCandidatePipeline(
     const pipeline_subobject* subobjects) noexcept {
   if (!subobjects || subobject_count == 0) return {};
 
-  std::uint64_t vs_hash = 0;
-  std::uint64_t ps_hash = 0;
+  const shader_desc* vs = nullptr;
+  const shader_desc* ps = nullptr;
   UnderwaterDistortionPassRole role = UnderwaterDistortionPassRole::None;
   bool has_blend = false;
   bool rt0_blend = false;
@@ -88,17 +88,15 @@ UnderwaterDistortionGroupKey ClassifyCandidatePipeline(
     if (!sub.data) continue;
     switch (sub.type) {
       case pipeline_subobject_type::vertex_shader: {
-        const auto& desc = *static_cast<const shader_desc*>(sub.data);
-        if (desc.code != nullptr && desc.code_size != 0)
-          vs_hash = Fnv1a64(desc.code, desc.code_size);
+        if (vs || sub.count != 1) return {};
+        vs = static_cast<const shader_desc*>(sub.data);
         break;
       }
       case pipeline_subobject_type::pixel_shader: {
-        const auto& desc = *static_cast<const shader_desc*>(sub.data);
+        if (ps || sub.count != 1) return {};
+        ps = static_cast<const shader_desc*>(sub.data);
         role = ClassifyUnderwaterDistortionPixelShaderContainer(
-            desc.code, desc.code_size);
-        if (role != UnderwaterDistortionPassRole::None)
-          ps_hash = Fnv1a64(desc.code, desc.code_size);
+            ps->code, ps->code_size);
         break;
       }
       case pipeline_subobject_type::blend_state: {
@@ -127,12 +125,13 @@ UnderwaterDistortionGroupKey ClassifyCandidatePipeline(
           ? (rt_count == 1)
           : (rt_count >= 1 && rt_count <= 2);
 
-  if (vs_hash == 0 || ps_hash == 0 ||
+  if (!vs || !ps ||
       role == UnderwaterDistortionPassRole::None || !has_blend || !rt0_blend ||
       !has_depth || !depth_test || depth_write || !rt_count_ok)
     return {};
 
-  return {ps_hash, vs_hash, role};
+  return {Fnv1a64(ps->code, ps->code_size),
+      Fnv1a64(vs->code, vs->code_size), role};
 }
 
 }  // namespace
