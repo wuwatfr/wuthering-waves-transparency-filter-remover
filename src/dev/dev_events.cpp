@@ -110,6 +110,13 @@ void RegisterDevEvents() {
       OnBindDevUidIndexBuffer);
   reshade::register_event<reshade::addon_event::draw_indexed>(
       OnDevUidDrawIndexed);
+  reshade::register_event<
+      reshade::addon_event::execute_secondary_command_list>(
+      OnExecuteDevRuntimeSecondaryCommandList);
+  reshade::register_event<reshade::addon_event::execute_command_list>(
+      OnExecuteDevRuntimeCommandList);
+  reshade::register_event<reshade::addon_event::present>(
+      OnDevRuntimePresent);
 }
 
 }  // namespace wuwa_tfr::dev

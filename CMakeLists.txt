@@ -172,6 +172,16 @@ add_executable(indexed_buffer_bounds_tests
   tests/test_indexed_buffer_bounds.cpp)
 target_include_directories(indexed_buffer_bounds_tests PRIVATE src)
 
+add_executable(underwater_distortion_matcher_tests
+  tests/test_underwater_distortion_matcher.cpp
+  src/underwater_distortion_matcher.cpp)
+target_include_directories(underwater_distortion_matcher_tests PRIVATE src)
+
+add_executable(underwater_distortion_state_tests
+  tests/test_underwater_distortion_state.cpp)
+target_include_directories(underwater_distortion_state_tests PRIVATE src)
+target_link_libraries(underwater_distortion_state_tests PRIVATE Threads::Threads)
+
 enable_testing()
 add_test(NAME pipeline_generation_state_tests COMMAND pipeline_generation_state_tests)
 add_test(NAME dxc_validation_policy_tests COMMAND dxc_validation_policy_tests)
@@ -197,6 +207,10 @@ add_test(NAME memory_telemetry_tests COMMAND memory_telemetry_tests
 add_test(NAME uid_hide_matcher_tests COMMAND uid_hide_matcher_tests)
 add_test(NAME uid_hide_state_tests COMMAND uid_hide_state_tests)
 add_test(NAME indexed_buffer_bounds_tests COMMAND indexed_buffer_bounds_tests)
+add_test(NAME underwater_distortion_matcher_tests
+  COMMAND underwater_distortion_matcher_tests)
+add_test(NAME underwater_distortion_state_tests
+  COMMAND underwater_distortion_state_tests)
 
 if(WIN32)
   set(RESHADE_INCLUDE_DIR "" CACHE PATH "Directory containing reshade.hpp")
@@ -217,7 +231,9 @@ if(WIN32)
         src/pre_fade_fmin_analysis.cpp
         src/target_dither_bypass.cpp
         src/uid_hide_matcher.cpp
-        src/uid_hide_runtime.cpp)
+        src/uid_hide_runtime.cpp
+        src/underwater_distortion_matcher.cpp
+        src/underwater_distortion_runtime.cpp)
       if(DEVTOOLS_VALUE)
         list(APPEND addon_sources
           src/dxil_dither_diagnostic.cpp
